@@ -1,0 +1,31 @@
+{
+  "name": "cart-escape",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "node --import tsx server/dev.ts",
+    "build": "tsc --noEmit && vite build && esbuild server/index.ts --bundle --platform=node --packages=external --format=esm --outfile=dist/server.mjs",
+    "start": "node dist/server.mjs",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "test:courses": "node --import tsx tests/courses.ts",
+    "build:pages": "tsc --noEmit && vite build --base=./ --outDir=dist-pages"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.19.3",
+    "three": "^0.181.2",
+    "ws": "^8.19.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/three": "^0.181.0",
+    "@types/ws": "^8.18.1",
+    "esbuild": "^0.27.0",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.0"
+  }
+}

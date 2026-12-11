@@ -1,0 +1,383 @@
+import RAPIER from '@dimforge/rapier3d-compat'
+import { across, buildTrack, closestSample, spawnAt, SURFACES, type Course, type Gate, type Surface, type Track } from '../shared/courses'
+import {
+  add, CART_ANCHORS, clamp, cross, dot, magnitude, mix, NEUTRAL, PHYSICS_HZ, rotate, scale, sub, unit,
+  type CartState, type ChainState, type DeviceState, type Drive, type Phase, type Snapshot, type Vec,
+} from '../shared/model'
+
+export const initPhysics = () => RAPIER.init()
+const DT = 1 / PHYSICS_HZ
+const ZERO = {x:0,y:0,z:0}
+const UP = {x:0,y:1,z:0}
+const GROUP = { terrain: 1, cart: 2, chain: 4 }
+const interactions = (group: number, mask: number) => (group << 16) | mask
+const CHAIN_NODES = 8
+const LINK_LIMIT = 0.26
+const WHEEL_OFFSETS: Vec[] = [
+  {x:-0.54,y:-0.30,z:0.70},{x:0.54,y:-0.30,z:0.70},
+  {x:-0.54,y:-0.30,z:-0.69},{x:0.54,y:-0.30,z:-0.69},
+]
+const rest = 0.45
+const yawRotation = (yaw: number) => ({x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)})
+type Body = RAPIER.RigidBody
+type TerrainContact = {surface:Surface; belt?:Vec}
+type Cart = {id:string; body:Body; wheels:number[]; grounded:number; steer:number; lean:number; tipped:boolean; upright:number; impact:number; lastVelocity:Vec; previous:Vec}
+type Chain = {bodies:Body[]; tension:number; contact:boolean}
+
+export class Race {
+  readonly course: Course
+  readonly track: Track
+  readonly world: RAPIER.World
+  readonly carts: Cart[] = []
+  readonly chains: Chain[] = []
+  readonly playerIds: string[]
+  readonly run: number
+  readonly ground = new Map<number,TerrainContact>()
+  readonly device: DeviceState = {platform:0,mode:'waiting'}
+  phase: Phase = 'countdown'
+  countdown = 3
+  time = 0
+  checkpoint = 0
+  resets = 0
+  epoch = 0
+  seq = 0
+  private crossed = new Set<string>()
+  private finishers = new Set<string>()
+  private platform?: Body
+  private stopRail?: RAPIER.Collider
+  private deviceTimer = 0
+  private fallTime = 0
+  private ticks = 0
+
+  constructor(course: Course, ids: string[], run: number) {
+    this.course = course
+    this.track = buildTrack(course)
+    this.playerIds = ids
+    this.run = run
+    this.world = new RAPIER.World({x:0,y:-9.81,z:0})
+    this.world.timestep = DT
+    this.world.numSolverIterations = 10
+    this.world.maxCcdSubsteps = 3
+    this.buildCollision()
+    this.buildVehicles(this.track.start)
+  }
+
+  private fixed(desc: RAPIER.ColliderDesc, surface: Surface, belt?: Vec) {
+    desc.setFriction(0.76).setCollisionGroups(interactions(GROUP.terrain,GROUP.terrain|GROUP.cart|GROUP.chain))
+    const collider = this.world.createCollider(desc)
+    this.ground.set(collider.handle,{surface,belt})
+  }
+
+  private buildCollision() {
+    for (const mesh of this.track.terrains) {
+      const flags = RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES
+      const segment = this.track.samples.find(row=>row.segment>=mesh.zone.from)
+      const heading = segment?.heading ?? 0
+      const belt = mesh.surface==='belt' ? scale({x:Math.cos(heading),y:0,z:-Math.sin(heading)},mesh.zone.belt??0) : undefined
+      this.fixed(RAPIER.ColliderDesc.trimesh(mesh.vertices,mesh.indices,flags),mesh.surface,belt)
+    }
+    for (const prop of this.track.props) {
+      const {x,y,z} = prop.size
+      const collider = prop.kind==='post'
+        ? RAPIER.ColliderDesc.cylinder(y/2,x/2)
+        : RAPIER.ColliderDesc.cuboid(x/2,y/2,z/2)
+      collider.setTranslation(prop.p.x,prop.p.y,prop.p.z).setRotation(yawRotation(prop.yaw))
+      this.fixed(collider,prop.surface??'dry')
+    }
+    const deck = this.track.platform
+    if (!deck) return
+    const center = this.platformPosition(0)
+    this.platform = this.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased()
+      .setTranslation(center.x,center.y,center.z).setRotation(yawRotation(deck.yaw)))
+    const shapes: RAPIER.ColliderDesc[] = [
+      RAPIER.ColliderDesc.cuboid(deck.width/2,0.32,deck.length/2+0.08),
+      ...[-1,1].map(side=>RAPIER.ColliderDesc.cuboid(0.18,0.60,deck.length/2).setTranslation(side*(deck.width/2-0.17),0.62,0)),
+      
+    ]
+    shapes.forEach(desc => {
+      desc.setFriction(0.9).setCollisionGroups(interactions(GROUP.terrain,GROUP.cart|GROUP.chain|GROUP.terrain))
+      const collider = this.world.createCollider(desc,this.platform)
+      this.ground.set(collider.handle,{surface:'dry'})
+    })
+    this.setPlatformRail(true)
+  }
+
+  private setPlatformRail(enabled: boolean) {
+    if (!this.platform || !this.track.platform) return
+    if (enabled && !this.stopRail) {
+      const deck=this.track.platform
+      const desc=RAPIER.ColliderDesc.cuboid(deck.width/2,0.53,0.16)
+        .setTranslation(0,0.66,deck.length/2-0.16)
+        .setCollisionGroups(interactions(GROUP.terrain,GROUP.cart|GROUP.chain))
+      this.stopRail=this.world.createCollider(desc,this.platform)
+    } else if (!enabled && this.stopRail) {
+      this.world.removeCollider(this.stopRail,true)
+      this.stopRail=undefined
+    }
+  }
+
+  private platformPosition(progress: number): Vec {
+    const deck = this.track.platform!
+    const direction = {x:Math.sin(deck.yaw),y:0,z:Math.cos(deck.yaw)}
+    return add(mix(deck.a,deck.b,progress),add(scale(direction,deck.length*(0.5-progress)),{x:0,y:-0.32,z:0}))
+  }
+
+  private anchor(cart: Cart, end: keyof typeof CART_ANCHORS): Vec {
+    return add(cart.body.translation(),rotate(CART_ANCHORS[end],cart.body.rotation()))
+  }
+
+  private buildVehicles(gate: Gate) {
+    for (const chain of this.chains) for (const node of chain.bodies) this.world.removeRigidBody(node)
+    for (const cart of this.carts) this.world.removeRigidBody(cart.body)
+    this.carts.length = 0
+    this.chains.length = 0
+    this.playerIds.forEach((id,slot)=>{
+      const {p,yaw} = spawnAt(this.track,gate,slot)
+      const body=this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(p.x,p.y,p.z).setRotation(yawRotation(yaw))
+        .setAdditionalMassProperties(56,{x:0,y:-0.16,z:-0.05},{x:22,y:31,z:18},{...ZERO,w:1})
+        .setCanSleep(false).setLinearDamping(0.10).setAngularDamping(1.35).setCcdEnabled(true))
+      const shape = (x:number,y:number,z:number, p:Vec) => {
+        const collar=RAPIER.ColliderDesc.roundCuboid(x,y,z,0.035).setTranslation(p.x,p.y,p.z)
+          .setDensity(0).setFriction(0.59).setRestitution(0.035)
+          .setCollisionGroups(interactions(GROUP.cart,GROUP.cart|GROUP.terrain))
+        this.world.createCollider(collar,body)
+      }
+      shape(0.54,0.105,0.83,{x:0,y:-0.19,z:0})
+      shape(0.53,0.31,0.64,{x:0,y:0.23,z:0.07})
+      shape(0.56,0.085,0.11,{x:0,y:-0.12,z:0.87})
+      shape(0.59,0.07,0.105,{x:0,y:0.64,z:-0.98})
+      this.carts.push({id,body,wheels:[rest,rest,rest,rest],grounded:0,steer:0,lean:0,tipped:false,upright:0,impact:0,lastVelocity:ZERO,previous:p})
+    })
+    for (let i=1;i<this.carts.length;i++) {
+      const front=this.carts[i-1],rear=this.carts[i]
+      const a=this.anchor(front,'rear'), b=this.anchor(rear,'front')
+      const bodies: Body[] = []
+      for (let j=1;j<=CHAIN_NODES;j++) {
+        const t=j/(CHAIN_NODES+1)
+        const p=add(mix(a,b,t),{x:0,y:-Math.sin(t*Math.PI)*0.51,z:0})
+        const body=this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(p.x,p.y,p.z)
+          .setCanSleep(false).setLinearDamping(1.45).setAngularDamping(3).setCcdEnabled(true))
+        const collider=RAPIER.ColliderDesc.ball(0.117).setMass(1.05).setFriction(0.66)
+          .setCollisionGroups(interactions(GROUP.chain,GROUP.terrain))
+        this.world.createCollider(collider,body)
+        bodies.push(body)
+      }
+      const path=[front.body,...bodies,rear.body]
+      for (let j=0;j<path.length-1;j++) {
+        const start = j===0 ? CART_ANCHORS.rear : ZERO
+        const end = j===path.length-2 ? CART_ANCHORS.front : ZERO
+        const joint=this.world.createImpulseJoint(RAPIER.JointData.rope(LINK_LIMIT,start,end),path[j],path[j+1],true)
+        joint.setContactsEnabled(false)
+      }
+      this.chains.push({bodies,tension:0,contact:false})
+    }
+    this.world.propagateModifiedBodyPositionsToColliders()
+  }
+
+  private moveCart(cart: Cart, drive: Drive) {
+    const body=cart.body, rotation=body.rotation(), p=body.translation(), v=body.linvel()
+    const up=rotate(UP,rotation), forward=rotate({x:0,y:0,z:1},rotation)
+    const right=rotate({x:1,y:0,z:0},rotation)
+    cart.steer += (drive.steer-cart.steer)*0.15
+    cart.lean += (drive.lean-cart.lean)*0.15
+    cart.tipped=up.y<0.35
+    const headingSpeed=dot(v,forward)
+    let contactCount=0
+    if (up.y>0.12) WHEEL_OFFSETS.forEach((offset,index)=>{
+      const attach=add(p,rotate(offset,rotation))
+      const direction=scale(up,-1)
+      const ray=new RAPIER.Ray(attach,direction)
+      const result=this.world.castRayAndGetNormal(ray,0.64,true,undefined,
+        interactions(GROUP.terrain,GROUP.terrain),undefined,body,c=>this.ground.has(c.handle))
+      const hit=result && result.normal.y>0.28 && result.timeOfImpact>0.02 ? result : null
+      cart.wheels[index] = hit ? hit.timeOfImpact : 0.54
+      if (!hit) return
+      const contact=this.ground.get(hit.collider.handle)!
+      const props=SURFACES[contact.surface]
+      const location=add(attach,scale(direction,hit.timeOfImpact))
+      const surfaceVelocity=add(hit.collider.parent()?.velocityAtPoint(location)??ZERO,contact.belt??ZERO)
+      const relative=sub(body.velocityAtPoint(location),surfaceVelocity)
+      const normal=hit.normal
+      const normalSpeed=dot(relative,normal)
+      const lift=clamp((rest-hit.timeOfImpact)*2200-normalSpeed*146,0,540)
+      if (lift<=0) return
+      contactCount++
+      const angle=index<2 ? cart.steer*(0.57-0.32*clamp(Math.abs(headingSpeed)/13,0,1)) : 0
+      const wheelForward=add(scale(forward,Math.cos(angle)),scale(right,Math.sin(angle)))
+      const directionOnFloor=unit(sub(wheelForward,scale(normal,dot(wheelForward,normal))))
+      const lateral=unit(cross(normal,directionOnFloor))
+      const rolling=dot(relative,directionOnFloor)
+      const slip=dot(relative,lateral)
+      const maxGrip=(lift+23)*props.grip*1.8
+      const lateralForce=clamp(-slip*91,-maxGrip,maxGrip)
+      const gripLeft=Math.sqrt(Math.max(0,maxGrip**2-lateralForce**2))
+      const stall=clamp((7.2-headingSpeed)/3.3,0,1)
+      const pedal=drive.push*(1-drive.brake)*75*stall
+      const rollingDrag=rolling*(9+82*props.roll)
+      const brakeForce=clamp(-rolling*drive.brake*220,-215,215)
+      const force=add(scale(normal,lift),add(scale(lateral,lateralForce),
+        scale(directionOnFloor,clamp(pedal-rollingDrag+brakeForce,-gripLeft,gripLeft))))
+      body.applyImpulseAtPoint(scale(force,DT),location,true)
+    })
+    else cart.wheels.fill(0.54)
+    cart.grounded=contactCount
+
+    if (contactCount && Math.abs(headingSpeed)<2.35 && !cart.tipped) {
+      body.applyTorqueImpulse(scale(up,cart.steer*(drive.push*24+Math.abs(headingSpeed)*4)*DT),true)
+    }
+    if (Math.abs(cart.lean)>0.07) {
+      const torso=add(p,add(scale(up,0.75),scale(right,cart.lean*0.44)))
+      body.applyImpulseAtPoint({x:0,y:-Math.abs(cart.lean)*93*DT,z:0},torso,true)
+    }
+    if (cart.tipped && Math.abs(cart.lean)>0.58 && magnitude(v)<3.1) {
+      cart.upright += DT
+      const rollAxis=unit(cross(up,UP))
+      if (cart.upright>0.28 && dot(rollAxis,forward)*cart.lean<0.16) {
+        body.applyTorqueImpulse(scale(magnitude(rollAxis)>0.1?rollAxis:scale(forward,-cart.lean),103*DT),true)
+      }
+    } else cart.upright=0
+    if (this.course.id==='rooftop' && p.y>54 && p.z>395 && p.z<660) {
+      const row=closestSample(this.track,p)
+      const gust=(row.zone.wind??0)*(0.63+0.37*Math.sin(this.ticks*DT*0.89))
+      body.applyImpulseAtPoint(scale({x:gust*24,y:0,z:gust*3},DT),add(p,{x:0,y:0.52,z:0}),true)
+    }
+  }
+
+  private updatePlatform() {
+    if (!this.platform || !this.track.platform) return
+    const deck=this.track.platform
+    const center=this.platformPosition(this.device.platform)
+    const fullyOn = this.carts.every(cart=>{
+      const p=cart.body.translation()
+      const delta=sub(p,center)
+      return Math.abs(delta.y-0.95)<0.8 &&
+        Math.abs(delta.x*Math.cos(deck.yaw)-delta.z*Math.sin(deck.yaw))<deck.width/2-0.66 &&
+        Math.abs(delta.x*Math.sin(deck.yaw)+delta.z*Math.cos(deck.yaw))<deck.length/2-1.0 &&
+        cart.grounded>=2
+    })
+    if (this.device.mode==='waiting' && fullyOn) {
+      this.device.mode='warning'
+      this.deviceTimer=1.65
+    } else if (this.device.mode==='warning') {
+      if (!fullyOn) this.device.mode='waiting'
+      else if ((this.deviceTimer-=DT)<=0) this.device.mode='moving'
+    } else if (this.device.mode==='moving') {
+      this.device.platform=clamp(this.device.platform+DT/15,0,1)
+      if (this.device.platform>=1) {
+        this.device.mode='landed'
+        this.setPlatformRail(false)
+      }
+    }
+    this.platform.setNextKinematicTranslation(this.platformPosition(this.device.platform))
+  }
+
+  private crossedGate(cart: Cart, gate: Gate) {
+    const position=cart.body.translation(), prior=cart.previous
+    const direction={x:Math.sin(gate.heading),y:0,z:Math.cos(gate.heading)}
+    const delta=sub(position,gate.p), longitudinal=dot(direction,delta)
+    return longitudinal>=-0.2 && longitudinal<3.4 && dot(direction,sub(prior,gate.p))<3.4 &&
+      Math.abs(delta.y-0.65)<1.8 && Math.abs(dot(delta,cross(UP,direction)))<gate.width/2-0.18
+  }
+
+  step(drives: Map<string,Drive>) {
+    if (this.phase==='finished') return
+    this.ticks++
+    if (this.phase==='countdown') {
+      this.countdown=Math.max(0,this.countdown-DT)
+      if (this.countdown<1e-8) {
+        this.countdown=0
+        this.phase='racing'
+      }
+    } else this.time+=DT
+    for (const cart of this.carts) {
+      cart.previous=cart.body.translation()
+      this.moveCart(cart,this.phase==='racing' ? drives.get(cart.id)??NEUTRAL : NEUTRAL)
+    }
+    if (this.phase==='racing') this.updatePlatform()
+    this.world.step()
+    for (const cart of this.carts) {
+      const velocity=cart.body.linvel()
+      const hardStop=magnitude(sub(velocity,cart.lastVelocity))
+      cart.impact=Math.max(cart.impact*0.82,clamp((hardStop-0.78)*0.45,0,1))
+      cart.lastVelocity=velocity
+    }
+    if (this.phase!=='racing') return
+    const gate=this.track.gates[this.checkpoint]
+    if (gate) {
+      for (const cart of this.carts) if (this.crossedGate(cart,gate)) this.crossed.add(cart.id)
+      if (this.crossed.size===this.carts.length) {
+        this.checkpoint++
+        this.crossed.clear()
+      }
+    } else {
+      for (const cart of this.carts) {
+        if (this.crossedGate(cart,this.track.finish)) this.finishers.add(cart.id)
+        const delta=sub(cart.body.translation(),this.track.finish.p)
+        const direction={x:Math.sin(this.track.finish.heading),y:0,z:Math.cos(this.track.finish.heading)}
+        if (dot(direction,delta)<-0.85 || Math.abs(dot(cross(UP,direction),delta))>this.track.finish.width/2+0.2 || delta.y<-1.3) this.finishers.delete(cart.id)
+      }
+      if (this.finishers.size===this.carts.length) {
+        this.phase='finished'
+        return
+      }
+    }
+    const falling=this.carts.some(cart=>{
+      const p=cart.body.translation()
+      if (p.y>cart.previous.y+0.025) return false
+      const road=closestSample(this.track,p)
+      return p.y<road.p.y-7.5
+    })
+    this.fallTime=falling?this.fallTime+DT:0
+    if (this.fallTime>0.27) this.reset()
+  }
+
+  reset() {
+    if (this.phase!=='racing') return
+    this.resets++
+    this.epoch++
+    this.fallTime=0
+    this.finishers.clear()
+    this.crossed.clear()
+    if (this.track.platform && this.platform) {
+      const gate=this.track.gates[this.checkpoint-1]
+      const dock=this.track.platform.b
+      this.device.platform=gate && gate.p.z>dock.z ? 1 : 0
+      this.device.mode=this.device.platform===1?'landed':'waiting'
+      this.deviceTimer=0
+      const position=this.platformPosition(this.device.platform)
+      this.platform.setTranslation(position,true)
+      this.platform.setNextKinematicTranslation(position)
+      this.setPlatformRail(this.device.platform===0)
+    }
+    this.buildVehicles(this.track.gates[this.checkpoint-1]??this.track.start)
+  }
+
+  snapshot(): Snapshot {
+    const carts: CartState[]=this.carts.map(cart=>({
+      id:cart.id,p:cart.body.translation(),q:cart.body.rotation(),v:cart.body.linvel(),steer:cart.steer,
+      lean:cart.lean,wheels:[...cart.wheels],grounded:cart.grounded,tipped:cart.tipped,impact:cart.impact,
+    }))
+    const chains: ChainState[]=this.chains.map((chain,i)=>{
+      const points=[this.anchor(this.carts[i],'rear'),...chain.bodies.map(body=>body.translation()),this.anchor(this.carts[i+1],'front')]
+      const lengths=points.slice(1).map((p,j)=>magnitude(sub(p,points[j])))
+      const straight=magnitude(sub(points.at(-1)!,points[0]))
+      const taut=lengths.filter(length=>length>LINK_LIMIT*0.955).length/lengths.length
+      const demand=clamp((straight-1.42)/0.94,0,1)*0.62 + taut*0.55
+      chain.tension+=(clamp(demand,0,1)-chain.tension)*0.4
+      chain.contact=chain.bodies.some(body=>{
+        let touching=false
+        const collider=body.collider(0)
+        this.world.contactPairsWith(collider,other=>{if (this.ground.has(other.handle)) touching=true})
+        return touching
+      })
+      return {points,tension:chain.tension,contact:chain.contact}
+    })
+    return {
+      run:this.run,seq:++this.seq,epoch:this.epoch,phase:this.phase,time:this.time,countdown:this.countdown,
+      checkpoint:this.checkpoint,resets:this.resets,finish:this.finishers.size,carts,chains,device:{...this.device},
+    }
+  }
+
+  dispose() { this.world.free() }
+}
