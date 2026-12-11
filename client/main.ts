@@ -358,7 +358,8 @@ function paintRace(state:Snapshot,markers:{id:string;x:number;y:number;edge:bool
   setText('speed',String(Math.round(magnitude(cart.v)*3.6)))
   setText('countdown',state.phase==='countdown'?String(Math.ceil(state.countdown)):state.time<0.64?'출발!':'')
   const deviceMessage=state.device.mode==='warning'?'발판 출발 · 브레이크를 잡으세요':state.device.mode==='moving'?'발판 이동 중':state.device.mode==='landed'?'반대편 부두에 도착했습니다':''
-  setText('race-notice',snapshotNotice || (cart.tipped?'전복 · 몸을 기울이거나 팀의 도움을 받으세요':deviceMessage))
+  const recoveryControl=inputMode==='touch'?'조이스틱 좌우':inputMode==='gamepad'?'왼쪽 스틱 좌우':'← / → 또는 A / D'
+  setText('race-notice',snapshotNotice || (cart.tipped?`전복 · ${recoveryControl} 입력을 유지해 일어나세요`:deviceMessage))
   const team=$('team-hud')
   if (team) {
     const html=room.players.map((player,i)=>{

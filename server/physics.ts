@@ -12,7 +12,8 @@ const UP = {x:0,y:1,z:0}
 const GROUP = { terrain: 1, cart: 2, chain: 4 }
 const interactions = (group: number, mask: number) => (group << 16) | mask
 const CHAIN_NODES = 8
-const LINK_LIMIT = 0.26
+const LINK_LIMIT = 0.275
+const TERRAIN_ONLY = interactions(GROUP.terrain,GROUP.terrain)
 const WHEEL_OFFSETS: Vec[] = [
   {x:-0.54,y:-0.30,z:0.70},{x:0.54,y:-0.30,z:0.70},
   {x:-0.54,y:-0.30,z:-0.69},{x:0.54,y:-0.30,z:-0.69},
@@ -21,7 +22,7 @@ const rest = 0.45
 const yawRotation = (yaw: number) => ({x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)})
 type Body = RAPIER.RigidBody
 type TerrainContact = {surface:Surface; belt?:Vec}
-type Cart = {id:string; body:Body; wheels:number[]; grounded:number; steer:number; lean:number; tipped:boolean; upright:number; impact:number; lastVelocity:Vec; previous:Vec}
+type Cart = {id:string; body:Body; wheels:number[]; grounded:number; steer:number; lean:number; tipped:boolean; recovering:boolean; impact:number; lastVelocity:Vec; previous:Vec}
 type Chain = {bodies:Body[]; tension:number; contact:boolean}
 
 export class Race {
@@ -150,7 +151,7 @@ export class Race {
       shape(0.53,0.31,0.64,{x:0,y:0.23,z:0.07})
       shape(0.56,0.085,0.11,{x:0,y:-0.12,z:0.87})
       shape(0.59,0.07,0.105,{x:0,y:0.64,z:-0.98})
-      this.carts.push({id,body,wheels:[rest,rest,rest,rest],grounded:0,steer:0,lean:0,tipped:false,upright:0,impact:0,lastVelocity:ZERO,previous:p})
+      this.carts.push({id,body,wheels:[rest,rest,rest,rest],grounded:0,steer:0,lean:0,tipped:false,recovering:false,impact:0,lastVelocity:ZERO,previous:p})
     })
     for (let i=1;i<this.carts.length;i++) {
       const front=this.carts[i-1],rear=this.carts[i]
@@ -178,6 +179,42 @@ export class Race {
     this.world.propagateModifiedBodyPositionsToColliders()
   }
 
+  private rightCart(cart: Cart, direction: number, up: Vec, forward: Vec, speed: number) {
+    const {body}=cart
+    if (Math.abs(direction)<0.25 || speed>5 || up.y>0.88 || (!cart.tipped && !cart.recovering)) return false
+    const floor=this.world.castRayAndGetNormal(new RAPIER.Ray(body.translation(),scale(UP,-1)),0.93,false,
+      undefined,TERRAIN_ONLY,undefined,body,c=>this.ground.has(c.handle))
+    if (!floor || floor.normal.y<0.4) return false
+
+    const velocity=body.linvel()
+    const right=unit(cross(UP,forward))
+    const playerDirection=Math.sign(direction)
+    const towardUpright=cross(up,UP)
+    // From the roof, either direction can begin the roll. Once on a side, finish over the nearest wheels.
+    const axis=up.y< -0.94 && magnitude(right)>0.1 ? scale(cross(right,UP),-playerDirection) : unit(towardUpright)
+    const angularSpeed=dot(body.angvel(),axis)
+    const torque=clamp((Math.acos(clamp(up.y,-1,1))*3-angularSpeed)*92,-320,320)
+    body.applyTorqueImpulse(scale(axis,torque*DT),true)
+    const sideways=clamp(1.75-dot(velocity,scale(right,playerDirection)),0,2.3)*125
+    const lift=clamp((0.9-floor.timeOfImpact)*2900-velocity.y*245,0,690)
+    body.applyImpulse(scale(add(scale(right,sideways*playerDirection),scale(UP,lift)),DT),true)
+    return true
+  }
+
+  private turnAwayFromWall(body: Body, position: Vec, forward: Vec, steer: number) {
+    const heading=unit({x:forward.x,y:0,z:forward.z})
+    const right=cross(UP,heading)
+    const wall=[0,-0.42,0.42].some(side=>{
+      const ray=new RAPIER.Ray(add(position,scale(right,side)),heading)
+      const hit=this.world.castRayAndGetNormal(ray,1.63,true,undefined,TERRAIN_ONLY,undefined,body,c=>c.shapeType()===RAPIER.ShapeType.Cuboid)
+      return hit && Math.abs(hit.normal.y)<0.4 && dot(heading,hit.normal)< -0.42
+    })
+    if (!wall) return
+    const backing=dot(body.linvel(),heading)
+    body.applyImpulse(scale(heading,-clamp((backing+2)*155,0,385)*DT),true)
+    body.applyTorqueImpulse(scale(UP,steer*350*DT),true)
+  }
+
   private moveCart(cart: Cart, drive: Drive) {
     const body=cart.body, rotation=body.rotation(), p=body.translation(), v=body.linvel()
     const up=rotate(UP,rotation), forward=rotate({x:0,y:0,z:1},rotation)
@@ -193,7 +230,7 @@ export class Race {
       const direction=scale(up,-1)
       const ray=new RAPIER.Ray(attach,direction)
       const result=this.world.castRayAndGetNormal(ray,0.64,true,undefined,
-        interactions(GROUP.terrain,GROUP.terrain),undefined,body,c=>this.ground.has(c.handle))
+        TERRAIN_ONLY,undefined,body,c=>this.ground.has(c.handle))
       const hit=result && result.normal.y>0.28 && result.timeOfImpact>0.02 ? result : null
       cart.wheels[index] = hit ? hit.timeOfImpact : 0.54
       if (!hit) return
@@ -230,18 +267,16 @@ export class Race {
 
     if (contactCount && Math.abs(headingSpeed)<2.35 && !cart.tipped) {
       body.applyTorqueImpulse(scale(up,cart.steer*(drive.push*24+Math.abs(headingSpeed)*4)*DT),true)
+      if (Math.abs(drive.steer)>0.25 && Math.hypot(v.x,v.z)<2.35) {
+        this.turnAwayFromWall(body,p,forward,drive.steer)
+      }
     }
     if (Math.abs(cart.lean)>0.07) {
       const torso=add(p,add(scale(up,0.75),scale(right,cart.lean*0.44)))
       body.applyImpulseAtPoint({x:0,y:-Math.abs(cart.lean)*93*DT,z:0},torso,true)
     }
-    if (cart.tipped && Math.abs(cart.lean)>0.58 && magnitude(v)<3.1) {
-      cart.upright += DT
-      const rollAxis=unit(cross(up,UP))
-      if (cart.upright>0.28 && dot(rollAxis,forward)*cart.lean<0.16) {
-        body.applyTorqueImpulse(scale(magnitude(rollAxis)>0.1?rollAxis:scale(forward,-cart.lean),103*DT),true)
-      }
-    } else cart.upright=0
+    const recoveryDirection=Math.abs(drive.steer)>0.25 ? drive.steer : drive.lean
+    cart.recovering=this.rightCart(cart,recoveryDirection,up,forward,magnitude(v))
     if (this.course.id==='rooftop' && p.y>54 && p.z>395 && p.z<660) {
       const row=closestSample(this.track,p)
       const gust=(row.zone.wind??0)*(0.63+0.37*Math.sin(this.ticks*DT*0.89))
@@ -366,7 +401,7 @@ export class Race {
       const lengths=points.slice(1).map((p,j)=>magnitude(sub(p,points[j])))
       const straight=magnitude(sub(points.at(-1)!,points[0]))
       const taut=lengths.filter(length=>length>LINK_LIMIT*0.955).length/lengths.length
-      const demand=clamp((straight-1.42)/0.94,0,1)*0.62 + taut*0.55
+      const demand=clamp((straight-1.42)/((CHAIN_NODES+1)*LINK_LIMIT-1.42),0,1)*0.62 + taut*0.55
       chain.tension+=(clamp(demand,0,1)-chain.tension)*0.4
       chain.contact=chain.bodies.some(body=>{
         let touching=false

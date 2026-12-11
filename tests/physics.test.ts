@@ -61,6 +61,51 @@ test('foot pushes, steering and brakes use loaded wheel contacts',()=>{
   } finally {race.dispose()}
 })
 
+test('steering after a frontal rail crash backs the cart clear and turns it',()=>{
+  for (const steer of [-1,1]) {
+    const race=new Race(straight,['a'],1)
+    try {
+      steps(race,183)
+      const cart=race.carts[0].body
+      cart.setTranslation({x:2.5,y:0.7,z:35},true)
+      cart.setRotation({x:0,y:Math.SQRT1_2,z:0,w:Math.SQRT1_2},true)
+      cart.setLinvel({x:9,y:0,z:0},true)
+      steps(race,55,new Map([['a',{...NEUTRAL,push:1}]]))
+      const stalled=cart.translation()
+      assert.ok(stalled.x>4.3 && magnitude(cart.linvel())<0.1)
+      steps(race,60,new Map([['a',{...NEUTRAL,steer}]]))
+      const facing=rotate({x:0,y:0,z:1},cart.rotation())
+      assert.ok(cart.translation().x<stalled.x-0.45)
+      assert.ok(-steer*facing.z>0.65)
+    } finally {race.dispose()}
+  }
+})
+
+test('a flipped cart can get back onto its wheels in either direction while chained to a teammate',()=>{
+  for (const steer of [-1,1]) {
+    for (const angle of [-Math.PI/2,Math.PI/2,Math.PI]) {
+      const race=new Race(straight,['a','b'],1)
+      try {
+        steps(race,183)
+        const cart=race.carts[1].body
+        cart.setRotation({x:0,y:0,z:Math.sin(angle/2),w:Math.cos(angle/2)},true)
+        cart.setTranslation({...cart.translation(),y:Math.abs(angle)>2?0.72:0.68},true)
+        steps(race,36)
+        const before=race.snapshot()
+        assert.ok(before.carts[1].tipped)
+        steps(race,75,new Map([['b',{...NEUTRAL,steer}]]))
+        const after=race.snapshot()
+        assert.ok(!after.carts[1].tipped && after.carts[1].grounded>=2)
+        assert.ok(steer*(after.carts[1].p.x-before.carts[1].p.x)>0.05)
+        assert.equal(after.resets,0)
+        assert.equal(after.chains.length,1)
+        const points=after.chains[0].points
+        assert.ok(points.slice(1).every((point,i)=>magnitude(sub(point,points[i]))<0.34))
+      } finally {race.dispose()}
+    }
+  }
+})
+
 test('surface friction changes stopping distance at the same speed',()=>{
   const distances=['dry','wet','gravel'].map(surface=>{
     const course:Course={...straight,id:`test-${surface}`,zones:[{from:0,to:3,surface:surface as 'dry'|'wet'|'gravel'}]}
