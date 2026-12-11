@@ -20,6 +20,29 @@ const translateTrain=(race:Race,offset:Vec)=>{
   }
 }
 
+test('all starting grids hold through countdown then coast downhill with no input',()=>{
+  for (const course of COURSES) {
+    const race=new Race(course,['a','b','c','d'],1)
+    try {
+      const grid=race.snapshot().carts
+      steps(race,179)
+      assert.equal(race.phase,'countdown')
+      assert.deepEqual(race.snapshot().carts.map(cart=>cart.p),grid.map(cart=>cart.p))
+      steps(race,181)
+      const state=race.snapshot()
+      assert.equal(state.phase,'racing')
+      assert.equal(state.resets,0)
+      for (const [i,cart] of state.carts.entries()) {
+        assert.ok(grid[i].p.y-cart.p.y>2 && magnitude(cart.v)>5,course.name)
+        assert.ok(cart.grounded>=2 && !cart.tipped,course.name)
+      }
+      for (const chain of state.chains) {
+        assert.ok(chain.points.slice(1).every((p,i)=>magnitude(sub(p,chain.points[i]))<0.37),course.name)
+      }
+    } finally {race.dispose()}
+  }
+})
+
 test('foot pushes, steering and brakes use loaded wheel contacts',()=>{
   const race=new Race(straight,['a'],1)
   try {
@@ -33,7 +56,7 @@ test('foot pushes, steering and brakes use loaded wheel contacts',()=>{
     steps(race,30,new Map([['a',{...NEUTRAL,push:0.8,steer:0.75,lean:0.6}]]))
     const steering=race.snapshot().carts[0]
     assert.ok(steering.q.y>0.09)
-    steps(race,34,new Map([['a',{...NEUTRAL,brake:1}]]))
+    steps(race,60,new Map([['a',{...NEUTRAL,brake:1}]]))
     assert.ok(magnitude(race.snapshot().carts[0].v)<magnitude(steering.v)*0.35)
   } finally {race.dispose()}
 })
@@ -95,6 +118,7 @@ test('checkpoints and finish require every cart',()=>{
     steps(race,183)
     const advance=(index:number,z:number)=>race.carts[index].body.setTranslation({x:0,y:0.70,z},true)
     const gate=race.track.gates[0]
+    translateTrain(race,{x:0,y:0,z:gate.p.z+0.24-race.carts[0].body.translation().z})
     advance(0,gate.p.z+0.24);advance(1,gate.p.z-2.69)
     steps(race,2)
     assert.equal(race.snapshot().checkpoint,0)
@@ -102,6 +126,7 @@ test('checkpoints and finish require every cart',()=>{
     steps(race,2)
     assert.equal(race.snapshot().checkpoint,1)
     const finish=race.track.finish.p.z
+    translateTrain(race,{x:0,y:0,z:finish+0.25-race.carts[0].body.translation().z})
     advance(0,finish+0.25);advance(1,finish-2.74)
     steps(race,2)
     assert.equal(race.snapshot().phase,'racing')

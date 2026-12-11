@@ -24,7 +24,7 @@ export const COURSES: Course[] = [
     id: 'delivery', name: '폐점 후 배송로', english: 'AFTER HOURS', difficulty: '입문', level: 1, target: '5–6분',
     description: '마트 옥상에서 출발해 나선형 램프를 지나세요. 하역장의 노란 기둥에서는 팀원과 같은 쪽으로!',
     landmarks: ['옥상 주차장', '나선형 출차로', '젖은 하역장', '배송 출구'],
-    nodes: [[0,24,0,13],[0,24,45,13],[0,18,125,11],[0,12,205,9],[19,8,231,8],[48,5,219,8],[50,1,187,8],[24,-3,175,8],[2,-7,198,9],[-10,-9,247,15],[-10,-9,322,15],[22,-9,403,13],[26,-13,506,12],[10,-17,640,12],[10,-17,830,13]],
+    nodes: [[0,49,0,13],[0,30,45,13],[0,18,125,11],[0,12,205,9],[19,8,231,8],[48,5,219,8],[50,1,187,8],[24,-3,175,8],[2,-7,198,9],[-10,-9,247,15],[-10,-9,322,15],[22,-9,403,13],[26,-13,506,12],[10,-17,640,12],[10,-17,830,13]],
     zones: [{from:0,to:9,rail:'both'},{from:9,to:12,surface:'wet',rail:'both'},{from:12,to:14,rail:'both'}],
     obstacles: [{kind:'post',segment:10,fraction:0.25,side:0},{kind:'post',segment:10,fraction:0.49,side:1.4},{kind:'post',segment:10,fraction:0.72,side:-1.3},{kind:'post',segment:11,fraction:0.42,side:2.1}],
     checkpoints: [[9,0.47,'하역 대기 구역'],[12,0.44,'배송 터널']],
@@ -34,7 +34,7 @@ export const COURSES: Course[] = [
     id:'quarry', name:'채석장 폐도로', english:'THE QUARRY', difficulty:'보통', level:2, target:'6–8분',
     description:'가파른 직선 끝의 연속 헤어핀. 자갈에 닿기 전에 속도를 맞추고, 낮은 정비 턱에서는 같이 당기세요.',
     landmarks:['산 위 계근소','연속 헤어핀','자갈 비탈','옛 검문소'],
-    nodes:[[0,84,0,13],[0,84,48,13],[0,62,185,9],[14,56,225,9],[46,51,220,9],[55,48,186,9],[63,34,48,9],[79,29,8,10],[112,24,12,10],[127,20,50,9],[123,5,248,10],[100,-1,368,13],[100,-1,458,14],[137,-12,588,10],[154,-29,752,12],[154,-29,993,12]],
+    nodes:[[0,109,0,13],[0,90,48,13],[0,62,185,9],[14,56,225,9],[46,51,220,9],[55,48,186,9],[63,34,48,9],[79,29,8,10],[112,24,12,10],[127,20,50,9],[123,5,248,10],[100,-1,368,13],[100,-1,458,14],[137,-12,588,10],[154,-29,752,12],[154,-29,993,12]],
     zones:[{from:0,to:3,rail:'both'},{from:3,to:10,rail:'left'},{from:10,to:13,rail:'left',surface:'gravel'},{from:13,to:15,rail:'right'}],
     obstacles:[], checkpoints:[[5,0.54,'상단 회차로'],[11,0.52,'정비 대피소'],[14,0.43,'계곡 검문소']], rescue:[11,12,1],
     look:{sky:0x795864,fog:0xb87d72,light:0xffc499,accent:0xffbd72,land:0x624a44},
@@ -43,7 +43,7 @@ export const COURSES: Course[] = [
     id:'market',name:'새벽 야시장',english:'NIGHT MARKET',difficulty:'보통',level:2,target:'5–7분',
     description:'좁은 천막 사이를 가로지를까요, 불빛이 밝은 큰길로 돌까요? 팀이 다른 길로 가면 사슬이 가판대를 감쌉니다.',
     landmarks:['시장 위 골목','천막 갈림길','물류 경사로','시장 광장'],
-    nodes:[[0,15,0,12],[0,15,45,12],[12,10,140,9],[33,6,210,10],[33,6,275,18],[33,6,364,18],[30,6,437,16],[-12,2,516,9],[-24,-7,604,9],[11,-12,715,11],[22,-12,804,14],[22,-12,966,16]],
+    nodes:[[0,40,0,12],[0,21,45,12],[12,10,140,9],[33,6,210,10],[33,6,275,18],[33,6,364,18],[30,6,437,16],[-12,2,516,9],[-24,-7,604,9],[11,-12,715,11],[22,-12,804,14],[22,-12,966,16]],
     zones:[{from:0,to:11,rail:'both'}],
     obstacles:[{kind:'stall',segment:4,fraction:0.22,side:-2.05,size:{x:4.4,y:3,z:12}},{kind:'stall',segment:4,fraction:0.46,side:-1.8,size:{x:4.6,y:3,z:16}},{kind:'post',segment:4,fraction:0.63,side:-2.1},{kind:'stall',segment:4,fraction:0.8,side:-2.05,size:{x:4.1,y:3,z:13}},{kind:'post',segment:5,fraction:0.45,side:0.15}],
     checkpoints:[[3,0.64,'입구 정렬 구역'],[5,0.69,'가판대 뒤 광장'],[9,0.64,'시장 광장']],
@@ -53,7 +53,7 @@ export const COURSES: Course[] = [
     id:'waterpark',name:'물 빠진 워터파크',english:'DRY SPLASH',difficulty:'보통–어려움',level:3,target:'6–8분',
     description:'마찰이 낮은 슬라이드를 내려가고 큰 접시에서 팀 높이를 맞추세요. 밝은 부표가 배수로 방향을 안내합니다.',
     landmarks:['관리동 경사로','젖은 곡면 슬라이드','접시형 슬라이드','배수로 출구'],
-    nodes:[[0,51,0,14],[0,51,49,14],[0,34,162,18],[21,21,232,25],[53,12,297,23],[43,6,364,20],[32,6,415,15],[31,6,477,15],[27,-5,536,32],[2,-8,588,35],[-33,-13,637,31],[-34,-18,721,19],[-3,-22,829,13],[24,-22,1004,15]],
+    nodes:[[0,76,0,14],[0,57,49,14],[0,34,162,18],[21,21,232,25],[53,12,297,23],[43,6,364,20],[32,6,415,15],[31,6,477,15],[27,-5,536,32],[2,-8,588,35],[-33,-13,637,31],[-34,-18,721,19],[-3,-22,829,13],[24,-22,1004,15]],
     zones:[{from:0,to:2,rail:'both'},{from:2,to:5,surface:'wet',bank:2.5,rail:'both'},{from:5,to:7,rail:'both'},{from:7,to:12,surface:'wet',bank:3.8,rail:'both'},{from:12,to:13,rail:'both'}],
     obstacles:[],checkpoints:[[6,0.55,'접시 앞 점검 데크'],[11,0.75,'배수 점검로']],
     look:{sky:0x76a9b3,fog:0x8bb7be,light:0xffe2bc,accent:0xffa978,land:0x4b7b84},
@@ -62,7 +62,7 @@ export const COURSES: Course[] = [
     id:'sorting',name:'재활용 선별장',english:'SORTING SHIFT',difficulty:'어려움',level:4,target:'6–8분',
     description:'서로 반대 방향의 벨트가 카트를 비틀어요. 화살표를 보고 중앙을 건너거나 바깥쪽 정비로로 돌아가세요.',
     landmarks:['수거차 진입로','교차 컨베이어','압축기 정비 통로','출하장'],
-    nodes:[[0,18,0,13],[0,18,45,13],[0,12,150,11],[22,6,230,13],[35,5,310,21],[35,5,382,21],[35,5,465,21],[35,5,535,21],[42,5,613,16],[80,0,703,12],[67,-8,830,12],[27,-8,936,15],[27,-8,1117,15]],
+    nodes:[[0,43,0,13],[0,24,45,13],[0,12,150,11],[22,6,230,13],[35,5,310,21],[35,5,382,21],[35,5,465,21],[35,5,535,21],[42,5,613,16],[80,0,703,12],[67,-8,830,12],[27,-8,936,15],[27,-8,1117,15]],
     zones:[{from:0,to:4,rail:'both'},{from:4,to:5,surface:'belt',belt:2.8,rail:'both'},{from:5,to:6,surface:'belt',belt:-3.35,rail:'both'},{from:6,to:7,surface:'belt',belt:3.2,rail:'both'},{from:7,to:12,rail:'both'}],
     obstacles:[{kind:'press',segment:8,fraction:0.47,side:2.4,size:{x:4,y:6,z:12}},{kind:'press',segment:9,fraction:0.38,side:-2.4,size:{x:4,y:6,z:9}}],
     checkpoints:[[3,0.68,'벨트 점검대'],[7,0.63,'정지 구역'],[10,0.6,'출하 대기장']],
@@ -72,7 +72,7 @@ export const COURSES: Course[] = [
     id:'rooftop',name:'옥상 연결로',english:'CROSSWIND',difficulty:'어려움',level:4,target:'6–8분',
     description:'냉각기 뒤에서 숨을 고르고 바람자루를 확인하세요. 먼저 건넌 카트는 바람막이 뒤에서 브레이크를 잡으세요.',
     landmarks:['옥상 주차장','냉각기 통로','횡풍 연결교','외벽 하강 램프'],
-    nodes:[[0,61,0,14],[0,61,54,14],[0,59,155,13],[31,59,250,14],[34,59,324,13],[34,59,399,10],[34,58,502,7],[34,58,579,7],[34,58,656,14],[56,58,733,13],[79,43,840,11],[54,25,951,11],[18,13,1057,13],[18,13,1221,13]],
+    nodes:[[0,86,0,14],[0,67,54,14],[0,59,155,13],[31,59,250,14],[34,59,324,13],[34,59,399,10],[34,58,502,7],[34,58,579,7],[34,58,656,14],[56,58,733,13],[79,43,840,11],[54,25,951,11],[18,13,1057,13],[18,13,1221,13]],
     zones:[{from:0,to:5,rail:'both'},{from:5,to:6,rail:'left',wind:3},{from:6,to:7,rail:'none',wind:6},{from:7,to:8,rail:'left',wind:3},{from:8,to:13,rail:'both'}],
     obstacles:[{kind:'cooler',segment:2,fraction:0.61,side:3.4},{kind:'cooler',segment:3,fraction:0.35,side:-3.6},{kind:'cooler',segment:3,fraction:0.72,side:3.5},{kind:'cooler',segment:8,fraction:0.32,side:3.6}],
     checkpoints:[[4,0.47,'연결교 진입대'],[8,0.59,'바람막이 뒤'],[11,0.6,'하강 중간 데크']],rescue:[6,7,1],
@@ -82,7 +82,7 @@ export const COURSES: Course[] = [
     id:'harbor',name:'야간 화물항',english:'LAST FREIGHT',difficulty:'어려움',level:4,target:'7–9분',
     description:'카트를 모두 작업 발판에 올리고 브레이크를 유지하세요. 경고등이 들어오면 발판이 반대편 부두로 움직입니다.',
     landmarks:['컨테이너 야적장','부두 경사','이동식 작업 발판','해안 출구'],
-    nodes:[[0,36,0,14],[0,36,49,14],[0,34,153,13],[31,31,269,15],[72,25,371,11],[92,13,506,11],[92,4,640,14],[92,4,719,14],[92,4,791,14],[92,4,874,14],[96,3,955,14],[131,0,1078,15],[131,0,1300,15]],
+    nodes:[[0,61,0,14],[0,42,49,14],[0,34,153,13],[31,31,269,15],[72,25,371,11],[92,13,506,11],[92,4,640,14],[92,4,719,14],[92,4,791,14],[92,4,874,14],[96,3,955,14],[131,0,1078,15],[131,0,1300,15]],
     zones:[{from:0,to:7,rail:'both'},{from:7,to:8,gap:true},{from:8,to:12,rail:'both'}],
     obstacles:[{kind:'container',segment:2,fraction:0.38,side:-3.7},{kind:'container',segment:2,fraction:0.69,side:3.7},{kind:'container',segment:3,fraction:0.4,side:3.8},{kind:'container',segment:3,fraction:0.74,side:-3.8}],
     checkpoints:[[4,0.59,'부두 상부'],[6,0.68,'발판 대기 구역'],[9,0.67,'건너편 부두']],platform:[7,8],
@@ -92,7 +92,7 @@ export const COURSES: Course[] = [
     id:'amusement',name:'폐장한 놀이공원',english:'THE LAST RIDE',difficulty:'최상',level:5,target:'8–10분',
     description:'곡면 퍼레이드길과 연속 둔덕을 한 팀으로 넘으세요. 관람차 조명이 마지막 커브와 결승선을 비춥니다.',
     landmarks:['정문 광장','곡면 퍼레이드길','연속 둔덕','관람차 결승선'],
-    nodes:[[0,50,0,16],[0,50,49,16],[4,41,152,17],[38,33,276,21],[7,26,417,22],[-26,20,525,22],[-9,13,622,16],[1,12,702,13],[5,12,739,13],[6.8,13.31,745,13],[9.7,10.8,752,13],[12,12.37,775,13],[15,9.7,782,13],[18,11.35,806,13],[21,7.95,814,13],[24,7,922,16],[39,6,1007,23],[95,1,1054,28],[160,-4,1016,26],[235,-9,1034,17],[318,-9,1135,19],[365,-9,1260,17]],
+    nodes:[[0,75,0,16],[0,56,49,16],[4,41,152,17],[38,33,276,21],[7,26,417,22],[-26,20,525,22],[-9,13,622,16],[1,12,702,13],[5,12,739,13],[6.8,13.31,745,13],[9.7,10.8,752,13],[12,12.37,775,13],[15,9.7,782,13],[18,11.35,806,13],[21,7.95,814,13],[24,7,922,16],[39,6,1007,23],[95,1,1054,28],[160,-4,1016,26],[235,-9,1034,17],[318,-9,1135,19],[365,-9,1260,17]],
     zones:[{from:0,to:2,rail:'both'},{from:2,to:6,bank:1.1,rail:'both'},{from:6,to:15,rail:'both'},{from:15,to:19,bank:1.5,rail:'both'},{from:19,to:21,rail:'both'}],
     obstacles:[{kind:'stall',segment:17,fraction:0.57,side:-2.1,size:{x:5,y:3,z:9}}],
     checkpoints:[[6,0.52,'퍼레이드 쉼터'],[15,0.47,'둔덕 착지 광장'],[19,0.55,'관람차 진입대']],
@@ -266,6 +266,9 @@ export function sampleAtDistance(track: Track, d: number): Sample {
   return {...b,p:mix(a.p,b.p,blend),heading,width:lerp(a.width,b.width,blend),d:lerp(a.d,b.d,blend)}
 }
 export function spawnAt(track: Track, gate: Gate, slot: number) {
-  const s=sampleAtDistance(track,gate.d-slot*CART_SPACING-1)
-  return { p:{...s.p,y:s.p.y+CART_START_HEIGHT}, yaw:s.heading }
+  const distance=gate.d-slot*CART_SPACING-1
+  const s=sampleAtDistance(track,distance)
+  const tangent=sub(sampleAtDistance(track,distance+0.7).p,sampleAtDistance(track,distance-0.7).p)
+  const pitch=Math.atan2(-tangent.y,Math.hypot(tangent.x,tangent.z))
+  return { p:{...s.p,y:s.p.y+CART_START_HEIGHT/Math.cos(pitch)}, yaw:s.heading, pitch }
 }

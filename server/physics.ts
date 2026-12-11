@@ -132,11 +132,14 @@ export class Race {
     this.carts.length = 0
     this.chains.length = 0
     this.playerIds.forEach((id,slot)=>{
-      const {p,yaw} = spawnAt(this.track,gate,slot)
+      const {p,yaw,pitch} = spawnAt(this.track,gate,slot)
+      const heading=yawRotation(yaw)
+      const sinPitch=Math.sin(pitch/2), cosPitch=Math.cos(pitch/2)
+      const rotation={x:heading.w*sinPitch,y:heading.y*cosPitch,z:-heading.y*sinPitch,w:heading.w*cosPitch}
       const body=this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
-        .setTranslation(p.x,p.y,p.z).setRotation(yawRotation(yaw))
+        .setTranslation(p.x,p.y,p.z).setRotation(rotation)
         .setAdditionalMassProperties(56,{x:0,y:-0.16,z:-0.05},{x:22,y:31,z:18},{...ZERO,w:1})
-        .setCanSleep(false).setLinearDamping(0.10).setAngularDamping(1.35).setCcdEnabled(true))
+        .setCanSleep(false).setLinearDamping(0.045).setAngularDamping(1.35).setCcdEnabled(true))
       const shape = (x:number,y:number,z:number, p:Vec) => {
         const collar=RAPIER.ColliderDesc.roundCuboid(x,y,z,0.035).setTranslation(p.x,p.y,p.z)
           .setDensity(0).setFriction(0.59).setRestitution(0.035)
@@ -157,7 +160,7 @@ export class Race {
         const t=j/(CHAIN_NODES+1)
         const p=add(mix(a,b,t),{x:0,y:-Math.sin(t*Math.PI)*0.51,z:0})
         const body=this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(p.x,p.y,p.z)
-          .setCanSleep(false).setLinearDamping(1.45).setAngularDamping(3).setCcdEnabled(true))
+          .setCanSleep(false).setLinearDamping(0.55).setAngularDamping(3).setCcdEnabled(true))
         const collider=RAPIER.ColliderDesc.ball(0.117).setMass(1.05).setFriction(0.66)
           .setCollisionGroups(interactions(GROUP.chain,GROUP.terrain))
         this.world.createCollider(collider,body)
@@ -184,6 +187,7 @@ export class Race {
     cart.tipped=up.y<0.35
     const headingSpeed=dot(v,forward)
     let contactCount=0
+    const wheelImpulses: {impulse:Vec; point:Vec}[]=[]
     if (up.y>0.12) WHEEL_OFFSETS.forEach((offset,index)=>{
       const attach=add(p,rotate(offset,rotation))
       const direction=scale(up,-1)
@@ -212,15 +216,16 @@ export class Race {
       const maxGrip=(lift+23)*props.grip*1.8
       const lateralForce=clamp(-slip*91,-maxGrip,maxGrip)
       const gripLeft=Math.sqrt(Math.max(0,maxGrip**2-lateralForce**2))
-      const stall=clamp((7.2-headingSpeed)/3.3,0,1)
+      const stall=clamp((14-headingSpeed)/5.5,0,1)
       const pedal=drive.push*(1-drive.brake)*75*stall
-      const rollingDrag=rolling*(9+82*props.roll)
+      const rollingDrag=rolling*(0.9+15*props.roll)
       const brakeForce=clamp(-rolling*drive.brake*220,-215,215)
       const force=add(scale(normal,lift),add(scale(lateral,lateralForce),
         scale(directionOnFloor,clamp(pedal-rollingDrag+brakeForce,-gripLeft,gripLeft))))
-      body.applyImpulseAtPoint(scale(force,DT),location,true)
+      wheelImpulses.push({impulse:scale(force,DT),point:location})
     })
     else cart.wheels.fill(0.54)
+    for (const {impulse,point} of wheelImpulses) body.applyImpulseAtPoint(impulse,point,true)
     cart.grounded=contactCount
 
     if (contactCount && Math.abs(headingSpeed)<2.35 && !cart.tipped) {
@@ -285,16 +290,15 @@ export class Race {
     this.ticks++
     if (this.phase==='countdown') {
       this.countdown=Math.max(0,this.countdown-DT)
-      if (this.countdown<1e-8) {
-        this.countdown=0
-        this.phase='racing'
-      }
+      if (this.countdown>=1e-8) return
+      this.countdown=0
+      this.phase='racing'
     } else this.time+=DT
     for (const cart of this.carts) {
       cart.previous=cart.body.translation()
-      this.moveCart(cart,this.phase==='racing' ? drives.get(cart.id)??NEUTRAL : NEUTRAL)
+      this.moveCart(cart,drives.get(cart.id)??NEUTRAL)
     }
-    if (this.phase==='racing') this.updatePlatform()
+    this.updatePlatform()
     this.world.step()
     for (const cart of this.carts) {
       const velocity=cart.body.linvel()
@@ -302,7 +306,6 @@ export class Race {
       cart.impact=Math.max(cart.impact*0.82,clamp((hardStop-0.78)*0.45,0,1))
       cart.lastVelocity=velocity
     }
-    if (this.phase!=='racing') return
     const gate=this.track.gates[this.checkpoint]
     if (gate) {
       for (const cart of this.carts) if (this.crossedGate(cart,gate)) this.crossed.add(cart.id)

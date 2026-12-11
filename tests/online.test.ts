@@ -5,7 +5,7 @@ import { once } from 'node:events'
 import { WebSocket } from 'ws'
 import { attachRooms } from '../server/rooms'
 import { initPhysics } from '../server/physics'
-import { magnitude, type ClientMessage, type ServerMessage } from '../shared/model'
+import { type ClientMessage, type ServerMessage } from '../shared/model'
 
 type Kind=ServerMessage['type']
 type Message<K extends Kind>=Extract<ServerMessage,{type:K}>
@@ -93,13 +93,13 @@ test('2–4 players share fixed slots, chain snapshots, reset votes and reconnec
     const running=(await host.get('state',m=>m.state.phase==='racing')).state
     let seq=0
     const throttle=setInterval(()=>host.send({
-      type:'input',run:running.run,epoch:running.epoch,seq:++seq,drive:{steer:0,push:1,brake:0,lean:0},
+      type:'input',run:running.run,epoch:running.epoch,seq:++seq,drive:{steer:0,push:1,brake:0,lean:1},
     }),32)
     try {
-      await host.get('state',m=>m.state.carts.find(cart=>cart.id===created.id)!.v.z>0.7)
+      await host.get('state',m=>m.state.carts.find(cart=>cart.id===created.id)!.lean>0.5)
     } finally {clearInterval(throttle)}
     const neutralized=(await host.get('state',m=>m.state.time>running.time+1.5&&m.state.epoch===0)).state
-    assert.ok(magnitude(neutralized.carts.find(cart=>cart.id===created.id)!.v)<1.5)
+    assert.ok(Math.abs(neutralized.carts.find(cart=>cart.id===created.id)!.lean)<0.02)
     const disconnected=clients[1]
     disconnected.socket.close()
     await host.get('room',m=>m.room.players.find(p=>p.id===members[1].id)?.connected===false)
