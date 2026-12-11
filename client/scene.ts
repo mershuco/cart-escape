@@ -1,11 +1,15 @@
 import * as T from 'three'
-import { across, buildTrack, closestSample, sampleAtDistance, SURFACES, type Course, type Gate, type Prop, type Track } from '../shared/courses'
-import { CART_ANCHORS, clamp, lerp, magnitude, type CartState, type DeviceState, type Player, type Snapshot, type Vec } from '../shared/model'
+import { across, buildTrack, closestSample, sampleAtDistance, SURFACES, type Course, type Gate, type Prop, type Surface, type Track } from '../shared/courses'
+import { CART_ANCHORS, CHAIN_SEGMENTS, clamp, lerp, magnitude, type CartState, type DeviceState, type Player, type Snapshot, type Vec } from '../shared/model'
 
 export type Graphics = 'high' | 'balanced' | 'low'
 const up=new T.Vector3(0,1,0)
 const box=new T.BoxGeometry(1,1,1)
 const ball=new T.IcosahedronGeometry(1,1)
+const smoothSphere=new T.SphereGeometry(1,20,14)
+const shadowPlane=new T.PlaneGeometry(2.32,3.56)
+shadowPlane.rotateX(-Math.PI/2)
+const tireCylinder=new T.CylinderGeometry(0.5,0.5,1,20)
 const pole=new T.CylinderGeometry(0.5,0.5,1,10)
 const ring=new T.TorusGeometry(0.115,0.024,5,10)
 const rod=new T.CylinderGeometry(1,1,1,7)
@@ -38,7 +42,7 @@ type BatchItem={p:Vec;size:Vec;yaw:number;color?:T.ColorRepresentation}
 class Batch {
   readonly items:BatchItem[]=[]
   add(p:Vec,size:Vec,yaw=0,color?:T.ColorRepresentation) {this.items.push({p,size,yaw,color})}
-  place(root:T.Scene,material:T.Material,geometry:T.BufferGeometry=box,cast=false) {
+  place(root:T.Object3D,material:T.Material,geometry:T.BufferGeometry=box,cast=false) {
     if (!this.items.length) return
     const object=new T.InstancedMesh(geometry,material,this.items.length)
     this.items.forEach(({p,size,yaw,color},i)=>{
@@ -138,11 +142,16 @@ function worldDecorations(scene:T.Scene,course:Course,track:Track) {
   worldFloor.rotation.x=-Math.PI/2;worldFloor.position.set(25,groundY,580);worldFloor.receiveShadow=true
   scene.add(worldFloor)
   const rails=new Batch(), railTops=new Batch(), ledges=new Batch(), lines=new Batch(), marks=new Batch()
+  const brackets=new Batch(), reflectors=new Batch(), barrierBands=new Batch(), seams=new Batch()
   const supports=new Batch(), buildings=new Batch(), windows=new Batch(), lamps=new Batch(), lampLights=new Batch(), underDeck=new Batch(), parking=new Batch()
-  for (const p of track.props) {
+  const railColor=new T.Color(course.look.land).lerp(new T.Color(0xa8b2ae),0.64)
+  for (const [index,p] of track.props.entries()) {
     if (p.kind==='rail') {
-      rails.add(p.p,p.size,p.yaw,0x64757e)
-      railTops.add({...p.p,y:p.p.y+p.size.y/2-0.055},{x:p.size.x+0.055,y:0.10,z:p.size.z},p.yaw,accent)
+      rails.add(p.p,p.size,p.yaw,railColor)
+      railTops.add({...p.p,y:p.p.y+p.size.y/2-0.055},{x:p.size.x+0.065,y:0.11,z:p.size.z},p.yaw,0xc7cacc)
+      barrierBands.add({...p.p,y:p.p.y+0.10},{x:p.size.x+0.04,y:0.17,z:p.size.z},p.yaw,accent)
+      if (index%3!==2) brackets.add({...p.p,y:p.p.y-0.07},{x:p.size.x+0.075,y:p.size.y-0.18,z:0.14},p.yaw,0x515c67)
+      if (index%6<2) reflectors.add({...p.p,y:p.p.y+0.34},{x:p.size.x+0.052,y:0.095,z:0.24},p.yaw,0xffda9e)
     } else if (p.kind==='ledge') ledges.add(p.p,p.size,p.yaw,0xcf934f)
     else detailedProp(scene,p,course)
   }
@@ -161,6 +170,9 @@ function worldDecorations(scene:T.Scene,course:Course,track:Track) {
         parking.add(across(s.p,s.heading,side*s.width*0.37,0.067),{x:2.55,y:0.027,z:0.09},s.heading,color)
         if (Math.floor(d/5.35)%2===0) parking.add(across(s.p,s.heading,side*s.width*0.30,0.068),{x:0.13,y:0.029,z:2.4},s.heading,color)
       }
+    }
+    if (s.bank===0 && !s.zone.belt && Math.floor(d/5.35)%4===0) {
+      seams.add({...s.p,y:s.p.y+0.026},{x:s.width*0.94,y:0.013,z:0.045},s.heading,0x293340)
     }
     for (const side of [-1,1]) {
       lines.add(across(s.p,s.heading,side*s.width*0.36,0.065+s.bank*0.52),{x:0.080,y:0.028,z:4.8},s.heading,0xcee2db)
@@ -221,10 +233,13 @@ function worldDecorations(scene:T.Scene,course:Course,track:Track) {
 
   const mat=solid(0xffffff,0.12)
   rails.place(scene,mat,box,true);railTops.place(scene,mat)
+  brackets.place(scene,mat);barrierBands.place(scene,mat);reflectors.place(scene,glow(0xffffff));seams.place(scene,mat)
+  bendSigns(scene,track,course)
   ledges.place(scene,mat);lines.place(scene,mat);marks.place(scene,glow(0xffffff),arrowGeometry)
   supports.place(scene,mat);underDeck.place(scene,mat);parking.place(scene,mat);buildings.place(scene,mat);windows.place(scene,glow(0xffffff))
   lamps.place(scene,mat);lampLights.place(scene,glow(0xffffff))
   if (course.id==='delivery') {
+    parkingCanopy(scene,track)
     for (const d of [29,102,270,427]) {
       const s=sampleAtDistance(track,d)
       for (const side of [-1,1]) {
@@ -286,18 +301,116 @@ function worldDecorations(scene:T.Scene,course:Course,track:Track) {
   }
 }
 
-function aggregateTexture() {
-  const size=128, bytes=new Uint8Array(size*size*4), random=seeded(31421)
-  for (let i=0;i<size*size;i++) {
-    const x=i%size,y=Math.floor(i/size)
-    const cloud=Math.sin(x/15)*Math.cos(y/27)*6+Math.sin((x+y)/9)*3
-    const value=Math.round(217+cloud+random()*30-(random()<0.035?38:0))
-    bytes.set([value,value,value,255],i*4)
+function bendSigns(scene:T.Scene,track:Track,course:Course) {
+  const face=new Batch(), reflective=new Batch()
+  const chevron=new T.Shape()
+  chevron.moveTo(-0.20,0.29);chevron.lineTo(0.02,0.29);chevron.lineTo(0.32,0)
+  chevron.lineTo(0.02,-0.29);chevron.lineTo(-0.20,-0.29);chevron.lineTo(0.09,0);chevron.closePath()
+  const shape=new T.ShapeGeometry(chevron)
+  for (let distance=48;distance<track.distance-12;distance+=5.4) {
+    const row=sampleAtDistance(track,distance)
+    if (row.zone.gap) continue
+    const before=sampleAtDistance(track,distance-6),next=sampleAtDistance(track,distance+9)
+    const turn=Math.atan2(Math.sin(next.heading-before.heading),Math.cos(next.heading-before.heading))
+    if (Math.abs(turn)<0.115) continue
+    const outside=-Math.sign(turn)
+    const hasRail=row.zone.rail==='both'||row.zone.rail===(outside===1?'right':'left')
+    const side=outside*(row.width/2+(hasRail?-0.46:0.42))
+    const yaw=row.heading-outside*3*Math.PI/4
+    const position=across(row.p,row.heading,side,row.bank+(hasRail?0.79:1.12))
+    face.add(position,{x:1.54,y:0.77,z:0.055},yaw,0x23303c)
+    for (const offset of [-0.46,0,0.46]) {
+      const arrow=across(position,yaw,offset)
+      arrow.x+=Math.sin(yaw)*0.055
+      arrow.z+=Math.cos(yaw)*0.055
+      reflective.add(arrow,{x:0.71,y:1,z:1},yaw+(outside===1?Math.PI:0),course.id==='delivery'?0xffce75:course.look.accent)
+    }
   }
-  const texture=new T.DataTexture(bytes,size,size)
+  face.place(scene,solid(0xffffff,0.22))
+  // Double-sided arrows allow mirroring the same geometry for both turn directions.
+  const paint=glow(0xffffff);paint.side=T.DoubleSide
+  reflective.place(scene,paint,shape)
+}
+
+function parkingCanopy(scene:T.Scene,track:Track) {
+  const deck=solid(0x606876,0.03), column=solid(0x8a929a), safety=solid(0xcf9e55)
+  deck.emissive.setHex(0x29313c);deck.emissiveIntensity=0.18
+  const fixtures=new Batch(), ribs=new Batch(), pillars=new Batch(), footing=new Batch(), trims=new Batch()
+  const light=new Batch(), sidePanels=new Batch(), ceilingSeams=new Batch(), conduits=new Batch()
+  const utility=solid(0x646f78,0.15)
+  utility.emissive.setHex(0x28303a);utility.emissiveIntensity=0.20
+  for (let distance=28;distance<177;distance+=10.5) {
+    const start=sampleAtDistance(track,distance-5.25),end=sampleAtDistance(track,distance+5.25)
+    const row=sampleAtDistance(track,distance)
+    const center=across(row.p,row.heading,0,7.55)
+    const slab=block(scene,center,{x:row.width+3.4,y:0.60,z:11.08},deck,row.heading)
+    slab.rotateX(Math.atan2(start.p.y-end.p.y,Math.hypot(start.p.x-end.p.x,start.p.z-end.p.z)))
+    ribs.add({...center,y:center.y-0.28},{x:row.width+3.5,y:0.62,z:0.32},row.heading)
+    for (const x of [-0.43,-0.14,0.14,0.43]) {
+      ceilingSeams.add(across(row.p,row.heading,row.width*x,7.19),{x:0.06,y:0.085,z:3.8},row.heading)
+    }
+    for (const side of [-1,1]) {
+      const x=side*(row.width/2+0.95)
+      const base=across(row.p,row.heading,x,0)
+      pillars.add({...base,y:base.y+3.65},{x:0.78,y:7.6,z:0.92},row.heading)
+      footing.add({...base,y:base.y+0.60},{x:0.88,y:1.42,z:1.01},row.heading)
+      sidePanels.add({...base,y:base.y+2.0},{x:0.26,y:4.4,z:7.6},row.heading,0x6f7983)
+      if (side===1) trims.add({...base,y:base.y+2.69},{x:0.35,y:0.16,z:7.75},row.heading,0x83e1d0)
+      const cable=across(row.p,row.heading,side*(row.width/2-0.15),6.25)
+      conduits.add(cable,{x:0.12,y:0.12,z:7.7},row.heading)
+      const lamp=across(row.p,row.heading,side*row.width*0.23,6.82)
+      fixtures.add(lamp,{x:0.52,y:0.25,z:3.45},row.heading)
+      light.add({...lamp,y:lamp.y-0.155},{x:0.40,y:0.061,z:3.32},row.heading,0xd8fff4)
+    }
+  }
+  pillars.place(scene,column);footing.place(scene,safety)
+  sidePanels.place(scene,solid(0xffffff));trims.place(scene,glow(0xffffff))
+  ribs.place(scene,column)
+  fixtures.place(scene,darkSteel)
+  ceilingSeams.place(scene,utility);conduits.place(scene,utility)
+  light.place(scene,glow(0xffffff))
+}
+
+function surfaceTexture(surface:Surface) {
+  const size=256, canvas=document.createElement('canvas')
+  canvas.width=canvas.height=size
+  const ctx=canvas.getContext('2d')!, random=seeded(32137)
+  const colors=ctx.createImageData(size,size)
+  for (let y=0;y<size;y++) for (let x=0;x<size;x++) {
+    const cloud=Math.cos(x*Math.PI/64)*Math.sin(y*Math.PI/128)*11+Math.cos((x+y)*Math.PI/32)*6
+    const grain=(random()-0.5)*(surface==='gravel'?63:30)
+    const brightness=221+cloud+grain-(random()<0.043?34:0)
+    const i=(y*size+x)*4
+    colors.data.set([brightness,brightness,brightness,255],i)
+  }
+  ctx.putImageData(colors,0,0)
+  if (surface==='belt') {
+    for (let y=0;y<size;y+=32) {
+      ctx.fillStyle='rgba(15,20,26,.36)';ctx.fillRect(0,y,size,3)
+      ctx.fillStyle='rgba(255,255,255,.20)';ctx.fillRect(0,y+4,size,1)
+      for (let x=8;x<size;x+=16) {
+        ctx.fillStyle='rgba(30,31,39,.26)';ctx.fillRect(x,y+9,7,14)
+      }
+    }
+  } else {
+    const count=surface==='gravel'?920:380
+    for (let i=0;i<count;i++) {
+      const x=random()*size,y=random()*size
+      const radius=(0.32+random()*1.8)*(surface==='gravel'?2.0:0.91)
+      ctx.fillStyle=i%2?'rgba(34,35,37,.24)':'rgba(255,255,255,.22)'
+      ctx.beginPath();ctx.ellipse(x,y,radius,radius*(0.35+random()*0.65),random()*Math.PI,0,Math.PI*2);ctx.fill()
+    }
+    if (surface==='wet') {
+      for (let i=0;i<10;i++) {
+        ctx.fillStyle=i%2?'rgba(245,255,255,.08)':'rgba(23,35,47,.13)'
+        ctx.beginPath();ctx.ellipse(35+random()*185,16+random()*220,9+random()*31,1.5+random()*3,0.19,0,Math.PI*2);ctx.fill()
+      }
+    }
+  }
+  const texture=new T.CanvasTexture(canvas)
+  texture.colorSpace=T.SRGBColorSpace
   texture.wrapS=T.RepeatWrapping;texture.wrapT=T.RepeatWrapping
-  texture.magFilter=T.LinearFilter;texture.minFilter=T.LinearMipmapLinearFilter
-  texture.generateMipmaps=true;texture.needsUpdate=true
+  texture.anisotropy=4
   return texture
 }
 
@@ -305,24 +418,26 @@ function makeWorld(course:Course) {
   const scene=new T.Scene(), track=buildTrack(course)
   scene.background=new T.Color(course.look.sky)
   scene.fog=new T.FogExp2(course.look.fog,course.id==='quarry'?0.0035:0.005)
-  const ambient=new T.HemisphereLight(course.look.light,course.look.land,2.05)
+  const ambient=new T.HemisphereLight(course.look.light,course.look.land,1.8)
   scene.add(ambient)
-  const sun=new T.DirectionalLight(course.look.light,2.5)
+  const sun=new T.DirectionalLight(course.look.light,2.85)
   sun.position.set(-18,35,-21);sun.target.position.set(0,0,0)
   sun.shadow.mapSize.set(1024,1024)
   sun.shadow.camera.left=-20;sun.shadow.camera.right=20;sun.shadow.camera.top=20;sun.shadow.camera.bottom=-20
   sun.shadow.camera.far=95;sun.shadow.normalBias=0.032
-  scene.add(sun,sun.target)
+  const rim=new T.DirectionalLight(0x9ecaff,0.65)
+  rim.position.set(30,12,40)
+  scene.add(sun,sun.target,rim)
   const roadMeshes:T.Mesh[]=[]
-  const roadTexture=aggregateTexture()
+  const roadTextures=new Map<Surface,T.Texture>()
   for (const terrain of track.terrains) {
     const geo=new T.BufferGeometry()
     geo.setAttribute('position',new T.BufferAttribute(terrain.vertices,3))
     geo.setIndex(new T.BufferAttribute(terrain.indices,1))
     const uv=new Float32Array(terrain.vertices.length/3*2)
     for (let i=0;i<terrain.vertices.length/3;i++) {
-      uv[i*2]=terrain.vertices[i*3]/3.7
-      uv[i*2+1]=terrain.vertices[i*3+2]/3.7
+      uv[i*2]=terrain.vertices[i*3]/5.1
+      uv[i*2+1]=terrain.vertices[i*3+2]/5.1
     }
     geo.setAttribute('uv',new T.BufferAttribute(uv,2))
     geo.computeVertexNormals()
@@ -334,7 +449,9 @@ function makeWorld(course:Course) {
     }
     if (terrain.zone.jump) base=0xe49b65
     const material=solid(base,terrain.surface==='wet'?0.36:0.13,terrain.surface==='wet'?0.27:0.85)
-    material.side=T.DoubleSide;material.map=roadTexture
+    if (!roadTextures.has(terrain.surface)) roadTextures.set(terrain.surface,surfaceTexture(terrain.surface))
+    material.side=T.DoubleSide;material.map=roadTextures.get(terrain.surface)!
+    material.bumpMap=material.map;material.bumpScale=terrain.surface==='wet'?0.012:0.035
     const mesh=new T.Mesh(geo,material);mesh.receiveShadow=true;scene.add(mesh);roadMeshes.push(mesh)
   }
   worldDecorations(scene,course,track)
@@ -466,34 +583,60 @@ function cartModel(color:string) {
     const fork=new T.Group(), tire=new T.Group()
     fork.position.set(x,-0.61,z);fork.add(tire);root.add(fork);wheels.push(fork);tires.push(tire)
     for (const side of sides) block(fork,{x:side*0.086,y:0.11,z:0},{x:0.031,y:0.26,z:0.12},steel)
-    const wheel=block(tire,{x:0,y:0,z:0},{x:0.30,y:0.13,z:0.30},rubber,0,pole);wheel.rotation.z=Math.PI/2
+    const wheel=block(tire,{x:0,y:0,z:0},{x:0.30,y:0.13,z:0.30},rubber,0,tireCylinder);wheel.rotation.z=Math.PI/2
+    const treads=new T.InstancedMesh(box,rubber,10)
+    for (let i=0;i<10;i++) {
+      const angle=i*Math.PI/5
+      temp.position.set(0,Math.cos(angle)*0.147,Math.sin(angle)*0.147)
+      temp.rotation.set(angle,0,0)
+      temp.scale.set(0.132,0.018,0.042)
+      temp.updateMatrix()
+      treads.setMatrixAt(i,temp.matrix)
+    }
+    tire.add(treads)
     for (const side of sides) {
-      const rim=block(tire,{x:side*0.069,y:0,z:0},{x:0.173,y:0.020,z:0.173},steel,0,pole);rim.rotation.z=Math.PI/2
+      const rim=block(tire,{x:side*0.069,y:0,z:0},{x:0.173,y:0.020,z:0.173},steel,0,tireCylinder);rim.rotation.z=Math.PI/2
       block(tire,{x:side*0.083,y:0.049,z:0},{x:0.021,y:0.041,z:0.024},black)
     }
   }
 
   const rider=new T.Group();rider.position.set(0,0.24,-0.20);root.add(rider)
-  const skin=solid(0xeeb68d), pants=solid(0x2d3545), shoe=solid(0x1e2834)
-  block(rider,{x:0,y:0.32,z:-0.10},{x:0.40,y:0.47,z:0.31},accent,0,ball)
-  block(rider,{x:0,y:0.54,z:-0.09},{x:0.14,y:0.21,z:0.14},skin,0,pole)
-  const head=new T.Group();head.position.set(0,0.76,-0.09);rider.add(head)
-  block(head,{x:0,y:0,z:0},{x:0.211,y:0.228,z:0.199},skin,0,ball)
-  block(head,{x:0,y:0.13,z:-0.038},{x:0.24,y:0.164,z:0.23},accent,0,ball)
-  block(head,{x:0,y:0.066,z:0.08},{x:0.41,y:0.058,z:0.36},accent)
-  const mouth=block(head,{x:0,y:-0.105,z:0.176},{x:0.067,y:0.045,z:0.027},black,0,ball)
+  const skin=solid(0xe3a178), pants=solid(0x243040), shoe=solid(0x172231)
+  const helmet=solid(color,0.24,0.26), seam=solid(0x27363e), trim=solid(0xf4e4bb,0.12,0.52)
+  const jacket=solid(new T.Color(color).multiplyScalar(0.46),0.05,0.9)
+  const glass=solid(0x183c54,0.35,0.21)
+  block(rider,{x:0,y:0.30,z:-0.095},{x:0.31,y:0.29,z:0.195},jacket,0,smoothSphere)
+  block(rider,{x:0,y:0.535,z:-0.092},{x:0.15,y:0.09,z:0.15},seam,0,tireCylinder)
+  block(rider,{x:0,y:0.36,z:-0.279},{x:0.36,y:0.32,z:0.115},seam)
+  block(rider,{x:0,y:0.39,z:-0.346},{x:0.24,y:0.18,z:0.048},accent)
+  block(rider,{x:0,y:0.39,z:-0.374},{x:0.14,y:0.028,z:0.011},trim)
+  block(rider,{x:0,y:0.19,z:-0.321},{x:0.26,y:0.055,z:0.048},trim)
+  const head=new T.Group();head.position.set(0,0.80,-0.10);rider.add(head)
+  block(head,{x:0,y:-0.012,z:0.022},{x:0.215,y:0.205,z:0.207},skin,0,smoothSphere)
+  block(head,{x:0,y:0.097,z:-0.056},{x:0.274,y:0.239,z:0.243},helmet,0,smoothSphere)
+  block(head,{x:0,y:-0.038,z:-0.137},{x:0.235,y:0.183,z:0.172},helmet,0,smoothSphere)
+  block(head,{x:0,y:0.109,z:-0.264},{x:0.086,y:0.088,z:0.031},trim,0,smoothSphere)
+  block(head,{x:0,y:0.132,z:0.14},{x:0.25,y:0.071,z:0.207},helmet,0,smoothSphere)
+  block(head,{x:0,y:0.044,z:0.178},{x:0.23,y:0.109,z:0.103},seam,0,smoothSphere)
+  block(head,{x:0,y:0.046,z:0.20},{x:0.206,y:0.083,z:0.107},glass,0,smoothSphere)
+  block(head,{x:0.045,y:0.078,z:0.294},{x:0.099,y:0.015,z:0.010},steel,0,smoothSphere)
+  block(head,{x:0,y:-0.072,z:0.216},{x:0.046,y:0.045,z:0.046},skin,0,smoothSphere)
+  const mouth=block(head,{x:0,y:-0.129,z:0.193},{x:0.055,y:0.035,z:0.018},black,0,smoothSphere)
   const legs:T.Group[]=[]
   for (const side of sides) {
-    block(head,{x:side*0.089,y:0.012,z:0.169},{x:0.139,y:0.10,z:0.04},black)
-    block(head,{x:side*0.090,y:0.014,z:0.195},{x:0.104,y:0.069,z:0.021},glow(0xc8eedc))
-    block(head,{x:side*0.087,y:0.010,z:0.209},{x:0.025,y:0.047,z:0.012},black)
+    block(head,{x:side*0.246,y:0.011,z:-0.048},{x:0.057,y:0.104,z:0.102},seam,0,smoothSphere)
+    block(head,{x:side*0.277,y:0.011,z:-0.048},{x:0.026,y:0.066,z:0.066},trim,0,smoothSphere)
     const leg=new T.Group();leg.position.set(side*0.112,0.07,0.03);rider.add(leg);legs.push(leg)
-    tube(leg,{x:0,y:0,z:0},{x:side*0.045,y:0.13,z:0.30},0.093,pants)
-    tube(leg,{x:side*0.045,y:0.13,z:0.30},{x:side*0.045,y:-0.11,z:0.44},0.075,pants)
-    block(leg,{x:side*0.045,y:-0.10,z:0.49},{x:0.145,y:0.105,z:0.225},shoe)
-    tube(rider,{x:side*0.17,y:0.42,z:-0.09},{x:side*0.37,y:0.20,z:0.13},0.083,accent)
-    tube(rider,{x:side*0.37,y:0.20,z:0.13},{x:side*0.48,y:0.30,z:0.33},0.058,skin)
-    block(rider,{x:side*0.49,y:0.30,z:0.34},{x:0.075,y:0.09,z:0.11},black,0,ball)
+    tube(leg,{x:0,y:0,z:0},{x:side*0.045,y:0.13,z:0.30},0.108,pants)
+    block(leg,{x:side*0.045,y:0.13,z:0.30},{x:0.101,y:0.11,z:0.114},pants,0,smoothSphere)
+    tube(leg,{x:side*0.045,y:0.13,z:0.30},{x:side*0.045,y:-0.11,z:0.44},0.077,pants)
+    block(leg,{x:side*0.045,y:-0.105,z:0.49},{x:0.098,y:0.077,z:0.147},shoe,0,smoothSphere)
+    block(leg,{x:side*0.045,y:-0.159,z:0.50},{x:0.090,y:0.023,z:0.132},trim,0,smoothSphere)
+    block(rider,{x:side*0.237,y:0.399,z:-0.105},{x:0.122,y:0.137,z:0.125},accent,0,smoothSphere)
+    tube(rider,{x:side*0.21,y:0.40,z:-0.09},{x:side*0.37,y:0.20,z:0.13},0.093,jacket)
+    tube(rider,{x:side*0.37,y:0.20,z:0.13},{x:side*0.48,y:0.30,z:0.33},0.077,accent)
+    block(rider,{x:side*0.49,y:0.32,z:0.355},{x:0.065,y:0.069,z:0.092},seam,0,smoothSphere)
+    block(rider,{x:side*0.481,y:0.363,z:0.353},{x:0.044,y:0.03,z:0.057},trim,0,smoothSphere)
   }
   const cursor=new T.Mesh(new T.ConeGeometry(0.13,0.23,3),glow(color))
   cursor.position.y=1.51;cursor.rotation.z=Math.PI;root.add(cursor)
@@ -505,7 +648,7 @@ const metalLink=solid(0x8b9da7,0.54,0.37)
 const tenseLink=solid(0xffcb80,0.41,0.47)
 const strongLink=solid(0xff8c79,0.37,0.50)
 function chainModel() {
-  const mesh=new T.InstancedMesh(ring,metalLink,27)
+  const mesh=new T.InstancedMesh(ring,metalLink,CHAIN_SEGMENTS*3)
   mesh.frustumCulled=false
   return mesh
 }
@@ -527,6 +670,18 @@ function updateChain(mesh:T.InstancedMesh,points:Vec[],tension:number) {
   mesh.count=n;mesh.instanceMatrix.needsUpdate=true
 }
 
+function contactShadowMaterial() {
+  const canvas=document.createElement('canvas')
+  canvas.width=canvas.height=64
+  const ctx=canvas.getContext('2d')!
+  const falloff=ctx.createRadialGradient(32,32,2,32,32,32)
+  falloff.addColorStop(0,'rgba(10,15,21,.58)')
+  falloff.addColorStop(0.45,'rgba(10,15,21,.36)')
+  falloff.addColorStop(1,'rgba(10,15,21,0)')
+  ctx.fillStyle=falloff;ctx.fillRect(0,0,64,64)
+  return new T.MeshBasicMaterial({map:new T.CanvasTexture(canvas),transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2})
+}
+
 type Frame = {state:Snapshot; t:number}
 export class RaceView {
   readonly renderer:T.WebGLRenderer
@@ -534,6 +689,8 @@ export class RaceView {
   private readonly world:ReturnType<typeof makeWorld>
   private readonly vehicles=new Map<string,Vehicle>()
   private readonly chains:T.InstancedMesh[]=[]
+  private readonly shadows=new Map<string,T.Mesh>()
+  private readonly shadowRay=new T.Raycaster(new T.Vector3(),new T.Vector3(0,-1,0),0,2.2)
   private readonly buffer:Frame[]=[]
   private readonly clock=new T.Clock()
   private observer:ResizeObserver
@@ -561,7 +718,11 @@ export class RaceView {
     this.renderer.shadowMap.type=T.PCFShadowMap
     this.world=makeWorld(course)
     this.collisionProps=this.world.track.props
+    const shadowMaterial=contactShadowMaterial()
     for (const player of players) {
+      const shadow=new T.Mesh(shadowPlane,shadowMaterial)
+      shadow.visible=false
+      this.world.scene.add(shadow);this.shadows.set(player.id,shadow)
       const model=cartModel(player.color);this.vehicles.set(player.id,model);this.world.scene.add(model.root)
       model.root.visible=false
     }
@@ -648,13 +809,14 @@ export class RaceView {
     const orbit=direction.clone().applyAxisAngle(up,this.yaw)
     const base=model.root.position.clone().add(new T.Vector3(0,0.79,0))
     const focus=base.clone().addScaledVector(direction,1.45+Math.min(2.5,speed*0.17))
-    const wanted=base.clone().addScaledVector(orbit,-(5.1+Math.min(1.45,speed*0.11)))
+    const wanted=base.clone().addScaledVector(orbit,-(4.65+Math.min(1.6,speed*0.11)))
     wanted.y+=2.6+this.pitch*4.2
     const safe=this.cameraCollision(base,wanted)
-    const factor=this.resetCamera?1:1-Math.exp(-dt*8.5)
+    const snap=this.resetCamera||this.camera.position.distanceTo(safe)>6
+    const factor=snap?1:1-Math.exp(-dt*8.5)
     this.camera.position.lerp(safe,factor)
     this.camera.position.copy(this.cameraCollision(base,this.camera.position))
-    this.cameraFocus.lerp(focus,this.resetCamera?1:1-Math.exp(-dt*10))
+    this.cameraFocus.lerp(focus,snap?1:1-Math.exp(-dt*10))
     this.camera.lookAt(this.cameraFocus)
     this.camera.fov=lerp(this.camera.fov,61+Math.min(7,speed*0.54),factor)
     this.camera.updateProjectionMatrix();this.camera.updateMatrixWorld()
@@ -676,7 +838,18 @@ export class RaceView {
     const f=first===second?1:clamp((target-first.t)/(second.t-first.t),0,1)
     b.carts.forEach((cart,i)=>{
       const model=this.vehicles.get(cart.id)
-      if (model) this.positionCart(model,a.carts[i]??cart,cart,f,dt,cart.id===this.playerId)
+      if (!model) return
+      this.positionCart(model,a.carts[i]??cart,cart,f,dt,cart.id===this.playerId)
+      const shadow=this.shadows.get(cart.id)!
+      this.shadowRay.ray.origin.copy(model.root.position)
+      const ground=cart.grounded>0 ? this.shadowRay.intersectObjects(this.world.roadMeshes,false)[0] : undefined
+      shadow.visible=Boolean(ground)
+      if (ground?.face) {
+        shadow.quaternion.setFromUnitVectors(up,ground.face.normal)
+        const heading=new T.Euler().setFromQuaternion(model.root.quaternion,'YXZ').y
+        shadow.rotateY(heading)
+        shadow.position.copy(ground.point).addScaledVector(ground.face.normal,0.025)
+      }
     })
     const self=b.carts.find(cart=>cart.id===this.playerId)
     const model=this.vehicles.get(this.playerId)
@@ -708,7 +881,7 @@ export class RaceView {
   dispose() {
     cancelAnimationFrame(this.animation);this.observer.disconnect()
     this.renderer.dispose()
-    const shared=new Set<T.BufferGeometry>([box,ball,pole,ring,rod])
+    const shared=new Set<T.BufferGeometry>([box,ball,pole,ring,rod,smoothSphere,tireCylinder,shadowPlane])
     const sharedMats=new Set<T.Material>([steel,darkSteel,rubber,white,black,metalLink,tenseLink,strongLink])
     const geometries=new Set<T.BufferGeometry>(),materials=new Set<T.Material>()
     this.world.scene.traverse(object=>{
@@ -746,7 +919,7 @@ export function renderCoursePreview(canvas:HTMLCanvasElement,course:Course) {
   if (course.id!=='harbor') {
     const skin=cartModel('#7cf4b5'), teammate=cartModel('#ffc078')
     const d=track.distance*fraction+3
-    const active=sampleAtDistance(track,d), trailing=sampleAtDistance(track,d-3.6)
+    const active=sampleAtDistance(track,d), trailing=sampleAtDistance(track,d-5.45)
     for (const [cart,row] of [[skin,active],[teammate,trailing]] as const) {
       cart.root.position.copy(across(row.p,row.heading,course.id==='market'?3.2:0,0.68))
       cart.root.rotateY(row.heading)
@@ -756,7 +929,7 @@ export function renderCoursePreview(canvas:HTMLCanvasElement,course:Course) {
     const chain=chainModel()
     const front=skin.root.position.clone().add(vector(CART_ANCHORS.rear).applyQuaternion(skin.root.quaternion))
     const rear=teammate.root.position.clone().add(vector(CART_ANCHORS.front).applyQuaternion(teammate.root.quaternion))
-    updateChain(chain,Array.from({length:10},(_,i)=>front.clone().lerp(rear,i/9).add(new T.Vector3(0,-Math.sin(i/9*Math.PI)*0.38,0))),0.2)
+    updateChain(chain,Array.from({length:CHAIN_SEGMENTS+1},(_,i)=>front.clone().lerp(rear,i/CHAIN_SEGMENTS).add(new T.Vector3(0,-Math.sin(i/CHAIN_SEGMENTS*Math.PI)*0.42,0))),0.2)
     scene.add(chain)
   }
   renderer.render(scene,camera)

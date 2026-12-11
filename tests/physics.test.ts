@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { before, test } from 'node:test'
 import { Race, initPhysics } from '../server/physics'
 import { across, closestSample, COURSES, courseById, spawnAt, type Course } from '../shared/courses'
-import { add, CART_ANCHORS, magnitude, mix, NEUTRAL, rotate, sub, type Vec } from '../shared/model'
+import { add, CART_ANCHORS, CHAIN_LENGTH, CHAIN_SEGMENTS, magnitude, mix, NEUTRAL, rotate, sub, type Vec } from '../shared/model'
 
 before(initPhysics)
 const straight:Course={
@@ -158,7 +158,7 @@ test('four carts transmit tension, preserve their attachment points and reset to
     assert.ok(highest>quiet.chains[0].tension+0.32)
     assert.ok(pulling.carts[3].p.z>quiet.carts[3].p.z+0.10)
     for (const chain of pulling.chains) {
-      assert.equal(chain.points.length,10)
+      assert.equal(chain.points.length,CHAIN_SEGMENTS+1)
       assert.ok(chain.points.slice(1).every((p,i)=>magnitude(sub(p,chain.points[i]))<0.37))
     }
     translateTrain(race,{x:10,y:-12,z:0})
@@ -248,7 +248,7 @@ test('a loaded chain bends around a post and releases when the carts steer to th
   try {
     steps(race,182)
     const post=race.track.props.find(p=>p.kind==='post')!
-    placePair(race,{x:0.18,y:0.68,z:post.p.z+1.91},{x:0.18,y:0.68,z:post.p.z-1.91},0,-0.69)
+    placePair(race,{x:-0.7,y:0.68,z:post.p.z+2.5},{x:0.18,y:0.68,z:post.p.z-2.5},-0.3,-1.25)
     let state=race.snapshot()
     for (let i=0;i<10;i++) {
       steps(race,24,pair({push:1},{brake:1}))
@@ -256,8 +256,11 @@ test('a loaded chain bends around a post and releases when the carts steer to th
     }
     assert.ok(state.chains[0].contact&&state.chains[0].tension>0.91)
     assert.ok(Math.min(...state.chains[0].points.map(p=>p.x)) < -0.43)
+    const loadedPoints=state.chains[0].points
+    const loadedLength=loadedPoints.slice(1).reduce((length,p,i)=>length+magnitude(sub(p,loadedPoints[i])),0)
+    assert.ok(Math.abs(loadedLength-CHAIN_LENGTH)<0.10)
     for (let i=0;i<18;i++) {
-      steps(race,42,pair({push:i<5?0:0.55,steer:i<12?-1:-0.13},{push:1,steer:i<8?-0.94:0.27}))
+      steps(race,42,pair({push:0.9,steer:i<6?-1:0},{push:1,steer:i<6?-1:0}))
       state=race.snapshot()
     }
     assert.equal(state.chains[0].contact,false)

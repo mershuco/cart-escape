@@ -1,7 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat'
 import { across, buildTrack, closestSample, spawnAt, SURFACES, type Course, type Gate, type Surface, type Track } from '../shared/courses'
 import {
-  add, CART_ANCHORS, clamp, cross, dot, magnitude, mix, NEUTRAL, PHYSICS_HZ, rotate, scale, sub, unit,
+  add, CART_ANCHORS, CHAIN_LENGTH, CHAIN_SEGMENTS, clamp, cross, dot, magnitude, mix, NEUTRAL, PHYSICS_HZ, rotate, scale, sub, unit,
   type CartState, type ChainState, type DeviceState, type Drive, type Phase, type Snapshot, type Vec,
 } from '../shared/model'
 
@@ -11,8 +11,8 @@ const ZERO = {x:0,y:0,z:0}
 const UP = {x:0,y:1,z:0}
 const GROUP = { terrain: 1, cart: 2, chain: 4 }
 const interactions = (group: number, mask: number) => (group << 16) | mask
-const CHAIN_NODES = 8
-const LINK_LIMIT = 0.275
+const CHAIN_NODES = CHAIN_SEGMENTS - 1
+const LINK_LIMIT = CHAIN_LENGTH / CHAIN_SEGMENTS
 const TERRAIN_ONLY = interactions(GROUP.terrain,GROUP.terrain)
 const WHEEL_OFFSETS: Vec[] = [
   {x:-0.54,y:-0.30,z:0.70},{x:0.54,y:-0.30,z:0.70},
@@ -162,7 +162,7 @@ export class Race {
         const p=add(mix(a,b,t),{x:0,y:-Math.sin(t*Math.PI)*0.51,z:0})
         const body=this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(p.x,p.y,p.z)
           .setCanSleep(false).setLinearDamping(0.55).setAngularDamping(3).setCcdEnabled(true))
-        const collider=RAPIER.ColliderDesc.ball(0.117).setMass(1.05).setFriction(0.66)
+        const collider=RAPIER.ColliderDesc.ball(0.117).setMass(8.4/CHAIN_NODES).setFriction(0.66)
           .setCollisionGroups(interactions(GROUP.chain,GROUP.terrain))
         this.world.createCollider(collider,body)
         bodies.push(body)
@@ -406,7 +406,7 @@ export class Race {
       const lengths=points.slice(1).map((p,j)=>magnitude(sub(p,points[j])))
       const straight=magnitude(sub(points.at(-1)!,points[0]))
       const taut=lengths.filter(length=>length>LINK_LIMIT*0.955).length/lengths.length
-      const demand=clamp((straight-1.42)/((CHAIN_NODES+1)*LINK_LIMIT-1.42),0,1)*0.62 + taut*0.55
+      const demand=clamp((straight-1.42)/(CHAIN_LENGTH-1.42),0,1)*0.62 + taut*0.55
       chain.tension+=(clamp(demand,0,1)-chain.tension)*0.4
       chain.contact=chain.bodies.some(body=>{
         let touching=false
