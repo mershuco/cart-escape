@@ -375,7 +375,7 @@ function paintRace(state:Snapshot,markers:{id:string;x:number;y:number;edge:bool
       const data=typeof value==='string'?undefined:value
       const tension=data?.tension??0
       const level=tension>0.76?'strong':tension>0.44?'pull':'loose'
-      return `<div data-tension="${level}" class="${data?'':'no-chain'}">${icon(side==='앞'?'up':'down',16)}<span>${side} 사슬</span><b>${data?(level==='strong'?icon('danger',13)+' 강한 당김':level==='pull'?icon('chain',13)+' 당김':'느슨함'):'없음'}</b></div>`
+      return `<div data-tension="${level}" class="${data?'':'no-chain'}">${icon(side==='앞'?'up':'down',16)}<span>${side} 팀원</span><b>${data?(level==='strong'?icon('danger',13)+' 강한 당김':level==='pull'?icon('chain',13)+' 당김':'느슨함'):'없음'}</b></div>`
     }).join('')
     if (chain.innerHTML!==html) chain.innerHTML=html
   }

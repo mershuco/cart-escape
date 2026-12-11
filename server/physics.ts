@@ -1,7 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat'
 import { across, buildTrack, closestSample, spawnAt, SURFACES, type Course, type Gate, type Surface, type Track } from '../shared/courses'
 import {
-  add, CART_ANCHORS, CHAIN_LENGTH, CHAIN_SEGMENTS, clamp, cross, dot, magnitude, mix, NEUTRAL, PHYSICS_HZ, rotate, scale, sub, unit,
+  add, CART_SPACING, CHAIN_LENGTH, CHAIN_SEGMENTS, CART_REAR_HOOK, clamp, cross, dot, magnitude, mix, NEUTRAL, PHYSICS_HZ, rotate, scale, sub, unit,
   type CartState, type ChainState, type DeviceState, type Drive, type Phase, type Snapshot, type Vec,
 } from '../shared/model'
 
@@ -57,7 +57,7 @@ export class Race {
     this.run = run
     this.world = new RAPIER.World({x:0,y:-9.81,z:0})
     this.world.timestep = DT
-    this.world.numSolverIterations = 10
+    this.world.numSolverIterations = 12
     this.world.maxCcdSubsteps = 3
     this.buildCollision()
     this.buildVehicles(this.track.start)
@@ -123,8 +123,8 @@ export class Race {
     return add(mix(deck.a,deck.b,progress),add(scale(direction,deck.length*(0.5-progress)),{x:0,y:-0.32,z:0}))
   }
 
-  private anchor(cart: Cart, end: keyof typeof CART_ANCHORS): Vec {
-    return add(cart.body.translation(),rotate(CART_ANCHORS[end],cart.body.rotation()))
+  private rearAnchor(cart: Cart): Vec {
+    return add(cart.body.translation(),rotate(CART_REAR_HOOK,cart.body.rotation()))
   }
 
   private buildVehicles(gate: Gate) {
@@ -155,22 +155,22 @@ export class Race {
     })
     for (let i=1;i<this.carts.length;i++) {
       const front=this.carts[i-1],rear=this.carts[i]
-      const a=this.anchor(front,'rear'), b=this.anchor(rear,'front')
+      const a=this.rearAnchor(front), b=this.rearAnchor(rear)
       const bodies: Body[] = []
       for (let j=1;j<=CHAIN_NODES;j++) {
         const t=j/(CHAIN_NODES+1)
-        const p=add(mix(a,b,t),{x:0,y:-Math.sin(t*Math.PI)*0.51,z:0})
+        const p=add(mix(a,b,t),{x:0,y:-Math.sin(t*Math.PI)*0.12,z:0})
         const body=this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(p.x,p.y,p.z)
           .setCanSleep(false).setLinearDamping(0.55).setAngularDamping(3).setCcdEnabled(true))
-        const collider=RAPIER.ColliderDesc.ball(0.117).setMass(8.4/CHAIN_NODES).setFriction(0.66)
+        const collider=RAPIER.ColliderDesc.ball(0.117).setMass(8.4/CHAIN_NODES).setFriction(0.30).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
           .setCollisionGroups(interactions(GROUP.chain,GROUP.terrain))
         this.world.createCollider(collider,body)
         bodies.push(body)
       }
       const path=[front.body,...bodies,rear.body]
       for (let j=0;j<path.length-1;j++) {
-        const start = j===0 ? CART_ANCHORS.rear : ZERO
-        const end = j===path.length-2 ? CART_ANCHORS.front : ZERO
+        const start = j===0 ? CART_REAR_HOOK : ZERO
+        const end = j===path.length-2 ? CART_REAR_HOOK : ZERO
         const joint=this.world.createImpulseJoint(RAPIER.JointData.rope(LINK_LIMIT,start,end),path[j],path[j+1],true)
         joint.setContactsEnabled(false)
       }
@@ -258,8 +258,7 @@ export class Race {
       const maxGrip=(lift+23)*props.grip*1.8
       const lateralForce=clamp(-slip*91,-maxGrip,maxGrip)
       const gripLeft=Math.sqrt(Math.max(0,maxGrip**2-lateralForce**2))
-      const stall=clamp((14-headingSpeed)/5.5,0,1)
-      const pedal=drive.push*(1-drive.brake)*75*stall
+      const pedal=drive.push*(1-drive.brake)*75
       const rollingDrag=rolling*(0.9+15*props.roll)
       const brakeForce=clamp(-rolling*drive.brake*220,-215,215)
       const force=add(scale(normal,lift),add(scale(lateral,lateralForce),
@@ -402,11 +401,11 @@ export class Race {
       lean:cart.lean,wheels:[...cart.wheels],grounded:cart.grounded,tipped:cart.tipped,impact:cart.impact,
     }))
     const chains: ChainState[]=this.chains.map((chain,i)=>{
-      const points=[this.anchor(this.carts[i],'rear'),...chain.bodies.map(body=>body.translation()),this.anchor(this.carts[i+1],'front')]
+      const points=[this.rearAnchor(this.carts[i]),...chain.bodies.map(body=>body.translation()),this.rearAnchor(this.carts[i+1])]
       const lengths=points.slice(1).map((p,j)=>magnitude(sub(p,points[j])))
       const straight=magnitude(sub(points.at(-1)!,points[0]))
       const taut=lengths.filter(length=>length>LINK_LIMIT*0.955).length/lengths.length
-      const demand=clamp((straight-1.42)/(CHAIN_LENGTH-1.42),0,1)*0.62 + taut*0.55
+      const demand=clamp((straight-CART_SPACING)/(CHAIN_LENGTH-CART_SPACING),0,1)*0.62 + taut*0.55
       chain.tension+=(clamp(demand,0,1)-chain.tension)*0.4
       chain.contact=chain.bodies.some(body=>{
         let touching=false

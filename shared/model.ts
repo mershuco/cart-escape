@@ -4,12 +4,9 @@ export const MAX_PLAYERS = 4
 export const COLORS = ['#72f8b7', '#ffc267', '#f988aa', '#8ba8ff']
 export const CHAIN_SEGMENTS = 15
 export const CHAIN_LENGTH = 9 * 0.275 * 1.7
-export const CART_SPACING = 3.15
+export const CART_SPACING = 3.42
 export const CART_START_HEIGHT = 0.70
-export const CART_ANCHORS = {
-  front: { x: 0, y: 0.06, z: 0.94 },
-  rear: { x: 0, y: 0.63, z: -1.03 },
-}
+export const CART_REAR_HOOK = { x: 0, y: -0.32, z: -0.97 }
 
 export type Vec = { x: number; y: number; z: number }
 export type Quat = Vec & { w: number }

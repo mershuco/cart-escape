@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { across, buildTrack, closestSample, sampleAtDistance, SURFACES, type Course, type Gate, type Prop, type Surface, type Track } from '../shared/courses'
-import { CART_ANCHORS, CHAIN_SEGMENTS, clamp, lerp, magnitude, type CartState, type DeviceState, type Player, type Snapshot, type Vec } from '../shared/model'
+import { CART_REAR_HOOK, CHAIN_SEGMENTS, clamp, lerp, magnitude, type CartState, type DeviceState, type Player, type Snapshot, type Vec } from '../shared/model'
 
 export type Graphics = 'high' | 'balanced' | 'low'
 const up=new T.Vector3(0,1,0)
@@ -574,9 +574,10 @@ function cartModel(color:string) {
   tube(root,{x:-0.63,y:0.64,z:-1.02},{x:0.63,y:0.64,z:-1.02},0.054,accent)
   tube(root,{x:-0.47,y:-0.19,z:0.91},{x:0.47,y:-0.19,z:0.91},0.041,accent)
   block(root,{x:0,y:0.38,z:0.82},{x:0.45,y:0.17,z:0.065},accent)
-  for (const anchor of Object.values(CART_ANCHORS)) {
-    const hook=new T.Mesh(ring,steel);hook.position.copy(anchor);hook.rotation.y=Math.PI/2;root.add(hook)
-  }
+  tube(root,{x:-0.49,y:-0.20,z:-0.91},{x:0.49,y:-0.20,z:-0.91},0.048,darkSteel)
+  block(root,{x:0,y:-0.29,z:-0.93},{x:0.32,y:0.19,z:0.14},steel)
+  const hook=new T.Mesh(ring,steel)
+  hook.position.copy(CART_REAR_HOOK);hook.rotation.y=Math.PI/2;hook.scale.setScalar(0.74);root.add(hook)
   const wheels:T.Group[]=[]
   const tires:T.Group[]=[]
   for (const z of [0.70,-0.69]) for (const x of [-0.54,0.54]) {
@@ -919,7 +920,7 @@ export function renderCoursePreview(canvas:HTMLCanvasElement,course:Course) {
   if (course.id!=='harbor') {
     const skin=cartModel('#7cf4b5'), teammate=cartModel('#ffc078')
     const d=track.distance*fraction+3
-    const active=sampleAtDistance(track,d), trailing=sampleAtDistance(track,d-5.45)
+    const active=sampleAtDistance(track,d), trailing=sampleAtDistance(track,d-3.65)
     for (const [cart,row] of [[skin,active],[teammate,trailing]] as const) {
       cart.root.position.copy(across(row.p,row.heading,course.id==='market'?3.2:0,0.68))
       cart.root.rotateY(row.heading)
@@ -927,9 +928,9 @@ export function renderCoursePreview(canvas:HTMLCanvasElement,course:Course) {
       scene.add(cart.root)
     }
     const chain=chainModel()
-    const front=skin.root.position.clone().add(vector(CART_ANCHORS.rear).applyQuaternion(skin.root.quaternion))
-    const rear=teammate.root.position.clone().add(vector(CART_ANCHORS.front).applyQuaternion(teammate.root.quaternion))
-    updateChain(chain,Array.from({length:CHAIN_SEGMENTS+1},(_,i)=>front.clone().lerp(rear,i/CHAIN_SEGMENTS).add(new T.Vector3(0,-Math.sin(i/CHAIN_SEGMENTS*Math.PI)*0.42,0))),0.2)
+    const front=skin.root.position.clone().add(vector(CART_REAR_HOOK).applyQuaternion(skin.root.quaternion))
+    const rear=teammate.root.position.clone().add(vector(CART_REAR_HOOK).applyQuaternion(teammate.root.quaternion))
+    updateChain(chain,Array.from({length:CHAIN_SEGMENTS+1},(_,i)=>front.clone().lerp(rear,i/CHAIN_SEGMENTS).add(new T.Vector3(0,-Math.sin(i/CHAIN_SEGMENTS*Math.PI)*0.12,0))),0.2)
     scene.add(chain)
   }
   renderer.render(scene,camera)

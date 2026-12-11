@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { before, test } from 'node:test'
 import { Race, initPhysics } from '../server/physics'
 import { across, closestSample, COURSES, courseById, spawnAt, type Course } from '../shared/courses'
-import { add, CART_ANCHORS, CHAIN_LENGTH, CHAIN_SEGMENTS, magnitude, mix, NEUTRAL, rotate, sub, type Vec } from '../shared/model'
+import { add, CHAIN_LENGTH, CHAIN_SEGMENTS, CART_REAR_HOOK, magnitude, mix, NEUTRAL, rotate, sub, type Vec } from '../shared/model'
 
 before(initPhysics)
 const straight:Course={
@@ -58,6 +58,27 @@ test('foot pushes, steering and brakes use loaded wheel contacts',()=>{
     assert.ok(steering.q.y>0.09)
     steps(race,60,new Map([['a',{...NEUTRAL,brake:1}]]))
     assert.ok(magnitude(race.snapshot().carts[0].v)<magnitude(steering.v)*0.35)
+  } finally {race.dispose()}
+})
+
+test('holding the push input accelerates a grounded cart past the old speed cutoff',()=>{
+  const course:Course={...straight,id:'test-long-straight',
+    nodes:[[0,0,0,12],[0,0,45,12],[0,0,390,12],[0,0,700,12]],checkpoints:[]}
+  const race=new Race(course,['a'],1)
+  try {
+    steps(race,180)
+    const push=new Map([['a',{...NEUTRAL,push:1}]])
+    let speed=0
+    for (let second=2;second<=10;second+=2) {
+      steps(race,120,push)
+      const cart=race.snapshot().carts[0]
+      assert.equal(cart.grounded,4)
+      assert.ok(cart.v.z>speed+1)
+      speed=cart.v.z
+    }
+    assert.ok(speed*3.6>76)
+    steps(race,120)
+    assert.ok(race.snapshot().carts[0].v.z<speed)
   } finally {race.dispose()}
 })
 
@@ -157,7 +178,10 @@ test('four carts transmit tension, preserve their attachment points and reset to
     const pulling=race.snapshot()
     assert.ok(highest>quiet.chains[0].tension+0.32)
     assert.ok(pulling.carts[3].p.z>quiet.carts[3].p.z+0.10)
-    for (const chain of pulling.chains) {
+    for (const [i,chain] of pulling.chains.entries()) {
+      const front=pulling.carts[i], rear=pulling.carts[i+1]
+      assert.ok(magnitude(sub(chain.points[0],add(front.p,rotate(CART_REAR_HOOK,front.q))))<0.001)
+      assert.ok(magnitude(sub(chain.points.at(-1)!,add(rear.p,rotate(CART_REAR_HOOK,rear.q))))<0.001)
       assert.equal(chain.points.length,CHAIN_SEGMENTS+1)
       assert.ok(chain.points.slice(1).every((p,i)=>magnitude(sub(p,chain.points[i]))<0.37))
     }
@@ -232,7 +256,7 @@ function placePair(race: Race, first: Vec, second: Vec, yaw:number, lateral:numb
     body.setTranslation(p,true);body.setRotation(q,true)
     body.setLinvel({x:0,y:0,z:0},true);body.setAngvel({x:0,y:0,z:0},true)
   })
-  const start=add(first,rotate(CART_ANCHORS.rear,q)),end=add(second,rotate(CART_ANCHORS.front,q))
+  const start=add(first,rotate(CART_REAR_HOOK,q)),end=add(second,rotate(CART_REAR_HOOK,q))
   race.chains[0].bodies.forEach((body,i)=>{
     const t=(i+1)/(race.chains[0].bodies.length+1),sag=Math.sin(t*Math.PI)
     body.setTranslation(add(mix(start,end,t),{x:lateral*sag,y:-0.30*sag,z:0}),true)
@@ -248,22 +272,29 @@ test('a loaded chain bends around a post and releases when the carts steer to th
   try {
     steps(race,182)
     const post=race.track.props.find(p=>p.kind==='post')!
-    placePair(race,{x:-0.7,y:0.68,z:post.p.z+2.5},{x:0.18,y:0.68,z:post.p.z-2.5},-0.3,-1.25)
+    const touchesPost=()=>{
+      let touching=false
+      for (const link of race.chains[0].bodies) {
+        race.world.contactPairsWith(link.collider(0),other=>{
+          if (magnitude(sub(other.translation(),post.p))<0.01) touching=true
+        })
+      }
+      return touching
+    }
+    placePair(race,{x:0.1,y:0.68,z:post.p.z+2.96},{x:0.14,y:0.68,z:post.p.z-1.04},-0.2,-0.85)
     let state=race.snapshot()
     for (let i=0;i<10;i++) {
       steps(race,24,pair({push:1},{brake:1}))
       state=race.snapshot()
     }
-    assert.ok(state.chains[0].contact&&state.chains[0].tension>0.91)
+    assert.ok(touchesPost()&&state.chains[0].tension>0.86)
     assert.ok(Math.min(...state.chains[0].points.map(p=>p.x)) < -0.43)
     const loadedPoints=state.chains[0].points
     const loadedLength=loadedPoints.slice(1).reduce((length,p,i)=>length+magnitude(sub(p,loadedPoints[i])),0)
     assert.ok(Math.abs(loadedLength-CHAIN_LENGTH)<0.10)
-    for (let i=0;i<18;i++) {
-      steps(race,42,pair({push:0.9,steer:i<6?-1:0},{push:1,steer:i<6?-1:0}))
-      state=race.snapshot()
-    }
-    assert.equal(state.chains[0].contact,false)
+    steps(race,126,pair({push:0.9,steer:-1},{push:1,steer:-1}))
+    state=race.snapshot()
+    assert.equal(touchesPost(),false)
     assert.ok(state.carts.every(c=>c.p.x< -0.55))
     assert.equal(state.resets,0)
   } finally {race.dispose()}
@@ -280,8 +311,8 @@ test('a team can tow a cart off the shallow quarry shelf without resetting',()=>
     placePair(race,upper,lower,yaw,0)
     let state=race.snapshot()
     for (let i=0;i<14;i++) {
-      const steer=i>1?0.72:0
-      steps(race,20,pair({push:1,steer},{push:0.25,steer:steer*0.7}))
+      const steer=i>3?0.6:0
+      steps(race,20,pair({push:0.65,steer},{push:0.25,steer:steer*0.7}))
       state=race.snapshot()
     }
     const cart=state.carts[1]
