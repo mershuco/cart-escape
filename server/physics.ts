@@ -22,7 +22,7 @@ const rest = 0.45
 const yawRotation = (yaw: number) => ({x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)})
 type Body = RAPIER.RigidBody
 type TerrainContact = {surface:Surface; belt?:Vec}
-type Cart = {id:string; body:Body; wheels:number[]; grounded:number; steer:number; lean:number; tipped:boolean; recovering:boolean; impact:number; lastVelocity:Vec; previous:Vec}
+type Cart = {id:string; body:Body; wheels:number[]; grounded:number; steer:number; lean:number; tipped:boolean; recoveryDirection:number; impact:number; lastVelocity:Vec; previous:Vec}
 type Chain = {bodies:Body[]; tension:number; contact:boolean}
 
 export class Race {
@@ -151,7 +151,7 @@ export class Race {
       shape(0.53,0.31,0.64,{x:0,y:0.23,z:0.07})
       shape(0.56,0.085,0.11,{x:0,y:-0.12,z:0.87})
       shape(0.59,0.07,0.105,{x:0,y:0.64,z:-0.98})
-      this.carts.push({id,body,wheels:[rest,rest,rest,rest],grounded:0,steer:0,lean:0,tipped:false,recovering:false,impact:0,lastVelocity:ZERO,previous:p})
+      this.carts.push({id,body,wheels:[rest,rest,rest,rest],grounded:0,steer:0,lean:0,tipped:false,recoveryDirection:0,impact:0,lastVelocity:ZERO,previous:p})
     })
     for (let i=1;i<this.carts.length;i++) {
       const front=this.carts[i-1],rear=this.carts[i]
@@ -181,14 +181,17 @@ export class Race {
 
   private rightCart(cart: Cart, direction: number, up: Vec, forward: Vec, speed: number) {
     const {body}=cart
-    if (Math.abs(direction)<0.25 || speed>5 || up.y>0.88 || (!cart.tipped && !cart.recovering)) return false
-    const floor=this.world.castRayAndGetNormal(new RAPIER.Ray(body.translation(),scale(UP,-1)),0.93,false,
+    if (Math.abs(direction)<0.25 || speed>5 || up.y>0.88 || (!cart.tipped && !cart.recoveryDirection)) return 0
+    const position=body.translation()
+    const floor=this.world.castRayAndGetNormal(new RAPIER.Ray(position,scale(UP,-1)),0.93,false,
       undefined,TERRAIN_ONLY,undefined,body,c=>this.ground.has(c.handle))
-    if (!floor || floor.normal.y<0.4) return false
+    if (!floor || floor.normal.y<0.4) return 0
 
     const velocity=body.linvel()
     const right=unit(cross(UP,forward))
-    const playerDirection=Math.sign(direction)
+    let playerDirection=cart.recoveryDirection || Math.sign(direction)
+    if (magnitude(right)>0.1 && this.wallAhead(body,position,scale(right,playerDirection),1.6) &&
+        !this.wallAhead(body,position,scale(right,-playerDirection),1.6)) playerDirection*=-1
     const towardUpright=cross(up,UP)
     // From the roof, either direction can begin the roll. Once on a side, finish over the nearest wheels.
     const axis=up.y< -0.94 && magnitude(right)>0.1 ? scale(cross(right,UP),-playerDirection) : unit(towardUpright)
@@ -198,17 +201,19 @@ export class Race {
     const sideways=clamp(1.75-dot(velocity,scale(right,playerDirection)),0,2.3)*125
     const lift=clamp((0.9-floor.timeOfImpact)*2900-velocity.y*245,0,690)
     body.applyImpulse(scale(add(scale(right,sideways*playerDirection),scale(UP,lift)),DT),true)
-    return true
+    return playerDirection
+  }
+
+  private wallAhead(body: Body, origin: Vec, direction: Vec, distance: number) {
+    const hit=this.world.castRayAndGetNormal(new RAPIER.Ray(origin,direction),distance,true,
+      undefined,TERRAIN_ONLY,undefined,body,c=>c.shapeType()===RAPIER.ShapeType.Cuboid)
+    return hit && Math.abs(hit.normal.y)<0.4 && dot(direction,hit.normal)< -0.42
   }
 
   private turnAwayFromWall(body: Body, position: Vec, forward: Vec, steer: number) {
     const heading=unit({x:forward.x,y:0,z:forward.z})
     const right=cross(UP,heading)
-    const wall=[0,-0.42,0.42].some(side=>{
-      const ray=new RAPIER.Ray(add(position,scale(right,side)),heading)
-      const hit=this.world.castRayAndGetNormal(ray,1.63,true,undefined,TERRAIN_ONLY,undefined,body,c=>c.shapeType()===RAPIER.ShapeType.Cuboid)
-      return hit && Math.abs(hit.normal.y)<0.4 && dot(heading,hit.normal)< -0.42
-    })
+    const wall=[0,-0.42,0.42].some(side=>this.wallAhead(body,add(position,scale(right,side)),heading,1.63))
     if (!wall) return
     const backing=dot(body.linvel(),heading)
     body.applyImpulse(scale(heading,-clamp((backing+2)*155,0,385)*DT),true)
@@ -276,7 +281,7 @@ export class Race {
       body.applyImpulseAtPoint({x:0,y:-Math.abs(cart.lean)*93*DT,z:0},torso,true)
     }
     const recoveryDirection=Math.abs(drive.steer)>0.25 ? drive.steer : drive.lean
-    cart.recovering=this.rightCart(cart,recoveryDirection,up,forward,magnitude(v))
+    cart.recoveryDirection=this.rightCart(cart,recoveryDirection,up,forward,magnitude(v))
     if (this.course.id==='rooftop' && p.y>54 && p.z>395 && p.z<660) {
       const row=closestSample(this.track,p)
       const gust=(row.zone.wind??0)*(0.63+0.37*Math.sin(this.ticks*DT*0.89))

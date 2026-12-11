@@ -106,6 +106,25 @@ test('a flipped cart can get back onto its wheels in either direction while chai
   }
 })
 
+test('a cart against the rail can use the open side to recover',()=>{
+  const race=new Race(straight,['a','b'],1)
+  try {
+    steps(race,183)
+    translateTrain(race,{x:4.55,y:0,z:0})
+    const cart=race.carts[1].body
+    cart.setRotation({x:0,y:0,z:1,w:0},true)
+    cart.setTranslation({...cart.translation(),y:0.72},true)
+    steps(race,36)
+    const before=race.snapshot().carts[1]
+    assert.ok(before.tipped)
+    steps(race,75,new Map([['b',{...NEUTRAL,steer:1}]]))
+    const state=race.snapshot()
+    const after=state.carts[1]
+    assert.ok(!after.tipped && after.grounded>=2 && after.p.x<before.p.x-0.5)
+    assert.equal(state.resets,0)
+  } finally {race.dispose()}
+})
+
 test('surface friction changes stopping distance at the same speed',()=>{
   const distances=['dry','wet','gravel'].map(surface=>{
     const course:Course={...straight,id:`test-${surface}`,zones:[{from:0,to:3,surface:surface as 'dry'|'wet'|'gravel'}]}
