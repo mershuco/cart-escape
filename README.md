@@ -72,10 +72,12 @@ Esc 또는 화면 오른쪽 위의 버튼으로 주행 메뉴를 엽니다. 설�
 
 ### GitHub Pages
 
-`VITE_WS_URL=wss://<게임서버-도메인>/ws npm run build:pages`로 빌드한 뒤 `dist-pages/`의 내용을 GitHub Pages에 게시하세요. 리소스 경로는 상대 경로이므로 저장소 하위 주소에서도 열립니다. 방 생성과 혼자 연습 모두 위에서 설명한 Node 게임 서버에 연결합니다.
+[GitHub Pages에서 카트 탈주 플레이](https://mershuco.github.io/cart-escape/) · [Render에서 플레이](https://cart-escape.onrender.com/)
+
+`npm run build:pages`로 빌드한 뒤 `dist-pages/`의 내용을 GitHub Pages에 게시하세요. 리소스 경로는 상대 경로이므로 저장소 하위 주소에서도 열립니다. 방 생성과 혼자 연습 모두 위에서 설명한 Node 게임 서버에 연결합니다.
 
 ### Render에 게임 서버 배포
 
 [Render에서 무료 게임 서버 만들기](https://render.com/deploy?repo=https://github.com/mershuco/cart-escape)를 열어 Blueprint를 배포하세요. 저장소의 `render.yaml`이 Node 버전과 빌드·실행 명령을 설정합니다. 서비스가 Live가 되면 Render의 HTTPS 주소에서 게임 전체를 실행할 수 있습니다. 무료 인스턴스가 유휴 상태이면 첫 접속에 기동 시간이 걸릴 수 있습니다.
 
-기존 GitHub Pages 주소에도 연결하려면 Render 서비스의 실제 호스트 이름으로 `VITE_WS_URL=wss://<실제-호스트>/ws npm run build:pages`를 실행하고 결과를 `gh-pages`에 게시하세요.
+GitHub Pages용 빌드는 `.env.pages`에 지정한 Render 게임 서버에 연결합니다. 서버 주소를 변경하면 이 파일을 수정하고 다시 빌드해 `gh-pages`에 게시하세요.

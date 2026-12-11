@@ -12,7 +12,7 @@
     "start": "node dist/server.mjs",
     "test": "node --import tsx --test tests/*.test.ts",
     "test:courses": "node --import tsx tests/courses.ts",
-    "build:pages": "tsc --noEmit && vite build --base=./ --outDir=dist-pages"
+    "build:pages": "tsc --noEmit && vite build --mode pages --base=./ --outDir=dist-pages"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.19.3",
