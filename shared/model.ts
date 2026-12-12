@@ -1,5 +1,5 @@
 export const PHYSICS_HZ = 60
-export const SNAPSHOT_HZ = 20
+export const SNAPSHOT_HZ = 30
 export const MAX_PLAYERS = 4
 export const COLORS = ['#72f8b7', '#ffc267', '#f988aa', '#8ba8ff']
 export const CHAIN_SEGMENTS = 15

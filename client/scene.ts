@@ -578,6 +578,15 @@ function cartModel(color:string) {
   block(root,{x:0,y:-0.29,z:-0.93},{x:0.32,y:0.19,z:0.14},steel)
   const hook=new T.Mesh(ring,steel)
   hook.position.copy(CART_REAR_HOOK);hook.rotation.y=Math.PI/2;hook.scale.setScalar(0.74);root.add(hook)
+  // The basket bars share geometry and never move relative to the chassis.
+  for (const material of [steel,darkSteel,accent]) {
+    const bars=root.children.filter(o=>o instanceof T.Mesh && o.geometry===rod && o.material===material)
+    if (bars.length<2) continue
+    const batch=new T.InstancedMesh(rod,material,bars.length)
+    bars.forEach((bar,i)=>{bar.updateMatrix();batch.setMatrixAt(i,bar.matrix)})
+    root.remove(...bars)
+    root.add(batch)
+  }
   const wheels:T.Group[]=[]
   const tires:T.Group[]=[]
   for (const z of [0.70,-0.69]) for (const x of [-0.54,0.54]) {
@@ -656,13 +665,14 @@ function chainModel() {
 function updateChain(mesh:T.InstancedMesh,points:Vec[],tension:number) {
   mesh.material=tension>0.76?strongLink:tension>0.44?tenseLink:metalLink
   let n=0
-  const axis=new T.Vector3(0,1,0)
+  const delta=new T.Vector3(),dir=new T.Vector3()
   for (let i=1;i<points.length;i++) {
-    const a=vector(points[i-1]),b=vector(points[i]),delta=b.clone().sub(a)
-    const dir=delta.clone().normalize()
+    const a=points[i-1]
+    delta.copy(points[i]).sub(a)
+    dir.copy(delta).normalize()
     for (let j=0;j<3;j++) {
       temp.position.copy(a).addScaledVector(delta,(j+0.5)/3)
-      temp.quaternion.setFromUnitVectors(axis,dir)
+      temp.quaternion.setFromUnitVectors(up,dir)
       temp.rotateY((n%2)*Math.PI/2)
       temp.scale.set(0.53,Math.max(0.30,delta.length()*2.85),0.59)
       temp.updateMatrix();mesh.setMatrixAt(n++,temp.matrix)
@@ -760,7 +770,15 @@ export class RaceView {
       this.resetCamera=true
     }
     this.latest=state
-    this.buffer.push({state,t:performance.now()})
+    const now=performance.now(), prior=this.buffer.at(-1)
+    let t=now
+    if (prior && state.carts.length>1 && state.phase==='racing' && prior.state.phase==='racing') {
+      // Space snapshots by simulation time even when packets arrive in bursts.
+      const expected=prior.t+(state.time-prior.state.time)*1000
+      if (Math.abs(expected-now)<100) t=Math.max(prior.t,lerp(expected,now,0.12))
+      else this.buffer.length=0
+    }
+    this.buffer.push({state,t})
     if (this.buffer.length>12) this.buffer.shift()
   }
 
@@ -835,15 +853,20 @@ export class RaceView {
     this.animation=requestAnimationFrame(this.frame)
     const dt=Math.min(this.clock.getDelta(),0.075)
     if (!this.latest || document.hidden) return
-    const target=performance.now()-(this.latest.carts.length===1?0:48)
+    const target=performance.now()-(this.latest.carts.length===1?0:24)
     while (this.buffer.length>2 && this.buffer[1].t<=target) this.buffer.shift()
     const first=this.buffer[0],second=this.buffer[1]??first
     const a=first.state,b=second.state
     const f=first===second || second.t<=first.t?1:clamp((target-first.t)/(second.t-first.t),0,1)
+    // Brief visual coasting only. Never extrapolate across a reset, impact or finish.
+    const coast=b.carts.length>1 && b.phase==='racing' && !b.carts.some(c=>c.impact>0.25 || c.tipped)
+      ?clamp((target-second.t)/1000,0,0.045):0
+    const velocities=coast?b.carts.map(c=>vector(c.v)):[]
     b.carts.forEach((cart,i)=>{
       const model=this.vehicles.get(cart.id)
       if (!model) return
       this.positionCart(model,a.carts[i]??cart,cart,f,dt,cart.id===this.playerId)
+      if (coast) model.root.position.addScaledVector(velocities[i],coast)
       const shadow=this.shadows.get(cart.id)!
       this.shadowRay.ray.origin.copy(model.root.position)
       const ground=cart.grounded>0 ? this.shadowRay.intersectObjects(this.world.roadMeshes,false)[0] : undefined
@@ -863,7 +886,15 @@ export class RaceView {
       if (!mesh) return
       mesh.visible=true
       const before=a.chains[index]?.points??chain.points
-      updateChain(mesh,chain.points.map((p,i)=>vector(before[i]??p).lerp(p,f)),lerp(a.chains[index]?.tension??0,chain.tension,f))
+      const points=chain.points.map((p,i)=>{
+        const point=vector(before[i]??p).lerp(p,f)
+        if (coast) {
+          const u=i/(chain.points.length-1)
+          point.addScaledVector(velocities[index],coast*(1-u)).addScaledVector(velocities[index+1],coast*u)
+        }
+        return point
+      })
+      updateChain(mesh,points,lerp(a.chains[index]?.tension??0,chain.tension,f))
     })
     this.world.devices({...b.device,platform:lerp(a.device.platform,b.device.platform,f)},b.time,this.graphics,self)
     const {width,height}=this.qualityBounds

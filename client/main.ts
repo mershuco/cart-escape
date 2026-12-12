@@ -395,7 +395,7 @@ function paintRace(state:Snapshot,markers:{id:string;x:number;y:number;edge:bool
       const status=!player.connected?'재접속 중':other?.tipped?'전복':other&&other.grounded===0?'공중':'주행'
       return `<div style="--player:${player.color}"><i></i><b>${safe(player.name)}${i===index?' · 나':''}</b><small>${status}</small></div>`
     }).join('')
-    if (team.innerHTML!==html) team.innerHTML=html
+    if (team.dataset.state!==html) {team.dataset.state=html;team.innerHTML=html}
   }
   const chain=$('chain-hud')
   if (chain && !room.solo) {
@@ -405,7 +405,7 @@ function paintRace(state:Snapshot,markers:{id:string;x:number;y:number;edge:bool
       const level=tension>0.76?'strong':tension>0.44?'pull':'loose'
       return `<div data-tension="${level}" class="${data?'':'no-chain'}">${icon(side==='왼쪽'?'left':'right',16)}<span>${side} 팀원</span><b>${data?(level==='strong'?icon('danger',13)+' 강한 당김':level==='pull'?icon('chain',13)+' 당김':'느슨함'):'없음'}</b></div>`
     }).join('')
-    if (chain.innerHTML!==html) chain.innerHTML=html
+    if (chain.dataset.state!==html) {chain.dataset.state=html;chain.innerHTML=html}
   }
   audio.update(state,session?.id??'',selected.id==='rooftop')
 }
@@ -607,7 +607,7 @@ const neutral=()=>{
 window.addEventListener('blur',neutral)
 document.addEventListener('visibilitychange',neutral)
 
-let sentSteer=0
+let sentDrive=NEUTRAL
 let previousFrame=performance.now(), lastInput=0
 function update(now:number) {
   requestAnimationFrame(update)
@@ -628,9 +628,13 @@ function update(now:number) {
     receive({type:'state',state})
     return
   }
-  const changed=Math.sign(drive.steer)!==Math.sign(sentSteer)
-  if (!latest || latest.phase!=='racing'||(!changed && now-lastInput<33)) return
-  sentSteer=drive.steer
+  const changed=Math.sign(drive.steer)!==Math.sign(sentDrive.steer) ||
+    Math.sign(drive.lean)!==Math.sign(sentDrive.lean) ||
+    Boolean(drive.push)!==Boolean(sentDrive.push) || Boolean(drive.brake)!==Boolean(sentDrive.brake)
+  const same=drive.steer===sentDrive.steer && drive.push===sentDrive.push &&
+    drive.brake===sentDrive.brake && drive.lean===sentDrive.lean
+  if (!latest || latest.phase!=='racing'||now-lastInput<(changed?10:same?85:24)) return
+  sentDrive=drive
   lastInput=now
   send({type:'input',run:latest.run,epoch:latest.epoch,seq:++inputSequence,drive})
 }

@@ -21,8 +21,17 @@ function view(room: GameRoom): Room {
     players:room.members.map(({id,name,ready,connected,color})=>({id,name,ready,connected,color})),
   }
 }
-function broadcast(room: GameRoom, message: ServerMessage) {
-  for (const member of room.members) send(member.socket,message)
+function broadcast(room: GameRoom, message: ServerMessage, replaceable=false) {
+  // Quantize only the wire representation. Keep full precision in Rapier.
+  const state=message.type==='state'
+  const payload=state ? JSON.stringify(message,(_,v)=>
+    typeof v==='number' && !Number.isInteger(v)?Math.round(v*10000)/10000:v) : JSON.stringify(message)
+  for (const {socket} of room.members) {
+    if (socket?.readyState!==WebSocket.OPEN) continue
+    // Skip stale motion updates for slow peers, never transitions or resets.
+    if (replaceable && socket.bufferedAmount>16_384) continue
+    socket.send(payload)
+  }
 }
 function publish(room: GameRoom) { broadcast(room,{type:'room',room:view(room)}) }
 function nameOf(input: unknown) {
@@ -234,7 +243,7 @@ export function attachRooms(server: Server) {
         }
         if (race.phase!==phase) publish(room)
         if (tick%(PHYSICS_HZ/SNAPSHOT_HZ)===0 || race.phase!==phase || race.epoch!==epoch) {
-          broadcast(room,{type:'state',state:race.snapshot()})
+          broadcast(room,{type:'state',state:race.snapshot()},race.phase===phase && race.epoch===epoch)
         }
       }
     }
