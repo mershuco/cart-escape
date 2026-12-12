@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { across, buildTrack, closestSample, sampleAtDistance, SURFACES, type Course, type Gate, type Prop, type Surface, type Track } from '../shared/courses'
 import { CART_REAR_HOOK, CHAIN_SEGMENTS, clamp, lerp, magnitude, type CartState, type DeviceState, type Player, type Snapshot, type Vec } from '../shared/model'
 
@@ -544,7 +545,33 @@ function makeWorld(course:Course) {
   return {scene,track,sun,roadMeshes,devices}
 }
 
-function cartModel(color:string) {
+// Keep each animated pivot independent while drawing its rigid pieces together.
+const mobileSphere=new T.SphereGeometry(1,10,7)
+const mobileLink=new T.TorusGeometry(0.115,0.024,4,7)
+function simplifyCart(groups:T.Group[],mouth:T.Mesh,cursor:T.Mesh) {
+  const paint=new T.MeshLambertMaterial({vertexColors:true})
+  for (const group of groups) {
+    const parts=group.children.filter((m):m is T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>=>
+      m instanceof T.Mesh && !(m instanceof T.InstancedMesh) && m!==mouth && m!==cursor &&
+      m.material instanceof T.MeshStandardMaterial)
+    if (parts.length<2) continue
+    const pieces=parts.map(m=>{
+      m.updateMatrix()
+      const geo=(m.geometry===smoothSphere?mobileSphere:m.geometry).clone().applyMatrix4(m.matrix)
+      const colors=new Float32Array(geo.attributes.position.count*3)
+      for (let i=0;i<colors.length;i+=3) m.material.color.toArray(colors,i)
+      geo.setAttribute('color',new T.BufferAttribute(colors,3))
+      return geo
+    })
+    const merged=mergeGeometries(pieces)
+    pieces.forEach(g=>g.dispose())
+    if (!merged) continue
+    group.remove(...parts)
+    group.add(shadowState(new T.Mesh(merged,paint)))
+  }
+}
+
+function cartModel(color:string,compact=false) {
   const root=new T.Group()
   const accent=solid(color,0.12)
   const sides=[-1,1]
@@ -650,6 +677,7 @@ function cartModel(color:string) {
   }
   const cursor=new T.Mesh(new T.ConeGeometry(0.13,0.23,3),glow(color))
   cursor.position.y=1.51;cursor.rotation.z=Math.PI;root.add(cursor)
+  if (compact) simplifyCart([root,rider,head,...legs,...wheels,...tires],mouth,cursor)
   return {root,wheels,tires,rider,head,mouth,legs,cursor}
 }
 type Vehicle = ReturnType<typeof cartModel>
@@ -657,8 +685,8 @@ type Vehicle = ReturnType<typeof cartModel>
 const metalLink=solid(0x8b9da7,0.54,0.37)
 const tenseLink=solid(0xffcb80,0.41,0.47)
 const strongLink=solid(0xff8c79,0.37,0.50)
-function chainModel() {
-  const mesh=new T.InstancedMesh(ring,metalLink,CHAIN_SEGMENTS*3)
+function chainModel(compact=false) {
+  const mesh=new T.InstancedMesh(compact?mobileLink:ring,metalLink,CHAIN_SEGMENTS*3)
   mesh.frustumCulled=false
   return mesh
 }
@@ -718,6 +746,10 @@ export class RaceView {
   private latest?:Snapshot
   private readonly collisionProps:Prop[]
   private aimTrack?:ReturnType<typeof closestSample>
+  private readonly touchDevice=navigator.maxTouchPoints>0
+  private resolutionScale=1
+  private sampleTime=0
+  private sampleFrames=0
   private localSteer=0
   setSteering(value:number) {this.localSteer=value}
   private qualityBounds={width:0,height:0}
@@ -725,7 +757,7 @@ export class RaceView {
   constructor(canvas:HTMLCanvasElement,course:Course,players:Player[],id:string,graphics:Graphics,
     onFrame:RaceView['onFrame']) {
     this.canvas=canvas;this.playerId=id;this.graphics=graphics;this.onFrame=onFrame
-    this.renderer=new T.WebGLRenderer({canvas,antialias:graphics!=='low',powerPreference:'high-performance'})
+    this.renderer=new T.WebGLRenderer({canvas,antialias:graphics!=='low' && !this.touchDevice,powerPreference:'high-performance'})
     this.renderer.outputColorSpace=T.SRGBColorSpace
     this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.22
     this.renderer.shadowMap.type=T.PCFShadowMap
@@ -736,11 +768,11 @@ export class RaceView {
       const shadow=new T.Mesh(shadowPlane,shadowMaterial)
       shadow.visible=false
       this.world.scene.add(shadow);this.shadows.set(player.id,shadow)
-      const model=cartModel(player.color);this.vehicles.set(player.id,model);this.world.scene.add(model.root)
+      const model=cartModel(player.color,this.touchDevice);this.vehicles.set(player.id,model);this.world.scene.add(model.root)
       model.root.visible=false
     }
     for (let i=1;i<players.length;i++) {
-      const chain=chainModel();chain.visible=false;this.chains.push(chain);this.world.scene.add(chain)
+      const chain=chainModel(this.touchDevice);chain.visible=false;this.chains.push(chain);this.world.scene.add(chain)
     }
     this.observer=new ResizeObserver(()=>this.resize());this.observer.observe(canvas)
     this.resize()
@@ -751,7 +783,9 @@ export class RaceView {
     const width=this.canvas.clientWidth,height=this.canvas.clientHeight
     if (!width||!height) return
     const ratio=this.graphics==='low'?Math.min(0.72,Math.sqrt(720000/(width*height))):this.graphics==='balanced'?Math.min(1.2,devicePixelRatio):Math.min(1.65,devicePixelRatio)
-    this.renderer.setPixelRatio(ratio)
+    const budget=this.graphics==='low'?520000:this.graphics==='balanced'?780000:1300000
+    const mobileRatio=Math.min(ratio,Math.sqrt(budget/(width*height)))*this.resolutionScale
+    this.renderer.setPixelRatio(this.touchDevice?mobileRatio:ratio)
     this.renderer.setSize(width,height,false)
     const shadows=this.graphics==='high'
     this.renderer.shadowMap.enabled=shadows;this.world.sun.castShadow=shadows
@@ -760,7 +794,7 @@ export class RaceView {
     this.qualityBounds={width,height}
   }
 
-  setGraphics(graphics:Graphics) {if (this.graphics!==graphics) {this.graphics=graphics;this.resize()}}
+  setGraphics(graphics:Graphics) {if (this.graphics!==graphics) {this.graphics=graphics;this.resolutionScale=1;this.resize()}}
   orbit(dx:number,dy:number) {this.yaw-=dx;this.pitch=clamp(this.pitch+dy,-0.23,0.55)}
   recenter() {this.yaw=0;this.pitch=0}
   update(state:Snapshot) {
@@ -853,6 +887,18 @@ export class RaceView {
     this.animation=requestAnimationFrame(this.frame)
     const dt=Math.min(this.clock.getDelta(),0.075)
     if (!this.latest || document.hidden) return
+    // Adapt only the 3D canvas. HUD, controls and physics keep their resolution and timing.
+    if (this.touchDevice && dt>0) {
+      this.sampleFrames++
+      this.sampleTime+=dt
+      if (this.sampleTime>=2) {
+        const fps=this.sampleFrames/this.sampleTime
+        const next=clamp(this.resolutionScale+(fps<29?-0.1:fps>54?0.05:0),0.65,1)
+        this.sampleFrames=0
+        this.sampleTime=0
+        if (next!==this.resolutionScale) {this.resolutionScale=next;this.resize()}
+      }
+    }
     const target=performance.now()-(this.latest.carts.length===1?0:24)
     while (this.buffer.length>2 && this.buffer[1].t<=target) this.buffer.shift()
     const first=this.buffer[0],second=this.buffer[1]??first
@@ -916,7 +962,7 @@ export class RaceView {
   dispose() {
     cancelAnimationFrame(this.animation);this.observer.disconnect()
     this.renderer.dispose()
-    const shared=new Set<T.BufferGeometry>([box,ball,pole,ring,rod,smoothSphere,tireCylinder,shadowPlane])
+    const shared=new Set<T.BufferGeometry>([box,ball,pole,ring,mobileLink,rod,smoothSphere,tireCylinder,shadowPlane])
     const sharedMats=new Set<T.Material>([steel,darkSteel,rubber,white,black,metalLink,tenseLink,strongLink])
     const geometries=new Set<T.BufferGeometry>(),materials=new Set<T.Material>()
     this.world.scene.traverse(object=>{

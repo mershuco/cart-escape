@@ -260,3 +260,10 @@ kbd{font-family:inherit;display:inline-grid;place-items:center;min-height:21px;p
 .selected-landmarks{display:flex;flex-wrap:wrap;gap:5px 8px;list-style:none;margin:6px 0 12px;padding:0;color:#aebec8;font-size:11px;font-weight:670}
 .selected-landmarks li{display:flex;align-items:center;gap:7px}
 .selected-landmarks li+li::before{content:"";width:4px;height:4px;border-top:1px solid #82d3af;border-right:1px solid #82d3af;transform:rotate(45deg)}
+
+@media (any-pointer: coarse) {
+  .race-course,.race-time,.checkpoint-hud,.speed,.chain-hud>div {
+    backdrop-filter:none;
+    -webkit-backdrop-filter:none;
+  }
+}
