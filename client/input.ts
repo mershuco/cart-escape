@@ -4,7 +4,8 @@ export type InputMode = 'keyboard' | 'touch' | 'gamepad'
 export type InputPreference = 'auto' | InputMode
 const keys=new Set(['KeyA','KeyD','KeyW','KeyS','KeyQ','KeyE','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space'])
 const deadzone=(value=0,threshold=0.19)=>Math.abs(value)>threshold?Math.sign(value)*(Math.abs(value)-threshold)/(1-threshold):0
-export const defaultMode=():InputMode=>matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints>0?'touch':'keyboard'
+export const coarsePointer=()=>matchMedia('(pointer: coarse)').matches
+export const defaultMode=():InputMode=>coarsePointer()?'touch':'keyboard'
 
 export class Input {
   private keyState=new Set<string>()

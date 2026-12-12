@@ -1,3 +1,5 @@
+import { TowerRace } from './towerRace'
+import { entry,towerTrack } from '../shared/towerTrack'
 import RAPIER from '@dimforge/rapier3d-compat'
 import { across, buildTrack, closestSample, spawnAt, SURFACES, type Course, type Gate, type Surface, type Track } from '../shared/courses'
 import {
@@ -50,15 +52,23 @@ export class Race {
   private fallTime = 0
   private ticks = 0
 
-  constructor(course: Course, ids: string[], run: number) {
+  readonly tower?:TowerRace
+  constructor(course: Course, ids: string[], run: number, practice=0) {
     this.course = course
-    this.track = buildTrack(course)
+    this.track = course.id==='endless'?towerTrack:buildTrack(course)
     this.playerIds = ids
     this.run = run
     this.world = new RAPIER.World({x:0,y:-9.81,z:0})
     this.world.timestep = DT
     this.world.numSolverIterations = 12
     this.world.maxCcdSubsteps = 3
+    if(course.id==='endless'){
+      const start=ids.length===1?clamp(Math.floor(practice)||0,0,99):0
+      this.tower=new TowerRace(this.world,this.ground,ids.length,start)
+      this.checkpoint=Math.floor(start/10)
+      this.buildVehicles(entry(start))
+      return
+    }
     this.buildCollision()
     this.buildVehicles(this.track.start)
   }
@@ -133,7 +143,10 @@ export class Race {
     this.carts.length = 0
     this.chains.length = 0
     this.playerIds.forEach((id,slot)=>{
-      const {p,yaw,pitch} = spawnAt(this.track,gate,slot,this.playerIds.length)
+      const side=((this.playerIds.length-1)/2-slot)*2.05
+      const {p,yaw,pitch} = this.tower ? {
+        p:across(gate.p,gate.heading,side,0.70),yaw:gate.heading,pitch:0
+      } : spawnAt(this.track,gate,slot,this.playerIds.length)
       const heading=yawRotation(yaw)
       const sinPitch=Math.sin(pitch/2), cosPitch=Math.cos(pitch/2)
       const rotation={x:heading.w*sinPitch,y:heading.y*cosPitch,z:-heading.y*sinPitch,w:heading.w*cosPitch}
@@ -345,6 +358,7 @@ export class Race {
       this.countdown=0
       this.phase='racing'
     } else this.time+=DT
+    this.tower?.machinery.step(this.carts.map(c=>c.body),this.chains.flatMap(c=>c.bodies),DT)
     for (const cart of this.carts) {
       cart.previous=cart.body.translation()
       this.moveCart(cart,drives.get(cart.id)??NEUTRAL)
@@ -356,6 +370,13 @@ export class Race {
       const hardStop=magnitude(sub(velocity,cart.lastVelocity))
       cart.impact=Math.max(cart.impact*0.82,clamp((hardStop-0.78)*0.45,0,1))
       cart.lastVelocity=velocity
+    }
+    if(this.tower){
+      const status=this.tower.status(this.carts,this.checkpoint,this.ticks)
+      if(status.save)this.checkpoint++
+      if(status.done)this.phase='finished'
+      else if(status.lost)this.reset()
+      return
     }
     const gate=this.track.gates[this.checkpoint]
     if (gate) {
@@ -404,6 +425,12 @@ export class Race {
       this.platform.setNextKinematicTranslation(position)
       this.setPlatformRail(this.device.platform===0)
     }
+    if(this.tower){
+      const section=Math.max(this.checkpoint*10,this.tower.practice)
+      this.tower.reset(section)
+      this.buildVehicles(entry(section))
+      return
+    }
     this.buildVehicles(this.track.gates[this.checkpoint-1]??this.track.start)
   }
 
@@ -429,7 +456,7 @@ export class Race {
     })
     return {
       run:this.run,seq:++this.seq,epoch:this.epoch,phase:this.phase,time:this.time,countdown:this.countdown,
-      checkpoint:this.checkpoint,resets:this.resets,finish:this.finishers.size,carts,chains,device:{...this.device},
+      tower:this.tower?.snapshot(),checkpoint:this.checkpoint,resets:this.resets,finish:this.tower?.parked.size??this.finishers.size,carts,chains,device:{...this.device},
     }
   }
 

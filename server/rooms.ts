@@ -93,7 +93,7 @@ export function attachRooms(server: Server) {
       socket.ping()
     },15_000)
     const error=(message:string,code?:string)=>send(socket,{type:'error',message,code})
-    send(socket,{type:'hello',version:1})
+    send(socket,{type:'hello',version:1,features:['endless']})
 
     const detach=(explicit:boolean)=>{
       if (!room || !member || member.socket!==socket) return

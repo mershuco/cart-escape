@@ -34,7 +34,7 @@ export type Room = { code: string; host: string; solo: boolean; course: string; 
 export type CartState = { id: string; p: Vec; q: Quat; v: Vec; steer: number; lean: number; wheels: number[]; grounded: number; tipped: boolean; recoverSide?: number; impact: number }
 export type ChainState = { points: Vec[]; tension: number; contact: boolean }
 export type DeviceState = { platform: number; mode: 'waiting' | 'warning' | 'moving' | 'landed' }
-export type Snapshot = { run: number; seq: number; epoch: number; phase: Phase; time: number; countdown: number; checkpoint: number; resets: number; finish: number; carts: CartState[]; chains: ChainState[]; device: DeviceState }
+export type Snapshot = { tower?:import("./tower").TowerState; run: number; seq: number; epoch: number; phase: Phase; time: number; countdown: number; checkpoint: number; resets: number; finish: number; carts: CartState[]; chains: ChainState[]; device: DeviceState }
 export type ClientMessage =
   | { type: 'create'; name: string; solo?: boolean; course?: string }
   | { type: 'join'; code: string; name: string }
@@ -45,7 +45,7 @@ export type ClientMessage =
   | { type: 'start' | 'retry' | 'lobby' | 'vote' | 'leave' }
   | { type: 'input'; run: number; epoch: number; seq: number; drive: Drive }
 export type ServerMessage =
-  | { type: 'hello'; version: number }
+  | { type: 'hello'; version: number; features?:string[] }
   | { type: 'joined'; id: string; token: string; room: Room }
   | { type: 'room'; room: Room }
   | { type: 'state'; state: Snapshot }

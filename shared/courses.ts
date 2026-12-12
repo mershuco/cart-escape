@@ -1,7 +1,9 @@
 import { CART_SPACING, CART_START_HEIGHT, clamp, lerp, magnitude, mix, sub, unit, type Vec } from './model'
 
-export type Surface = 'dry' | 'wet' | 'gravel' | 'belt'
+export type Surface = 'dry' | 'wet' | 'gravel' | 'belt' | 'ice' | 'snow'
 export const SURFACES: Record<Surface, { grip: number; roll: number; color: number }> = {
+  ice:{grip:0.15,roll:0.025,color:0x77c6dc},
+  snow:{grip:0.45,roll:0.25,color:0xe7f2fd},
   dry: { grip: 1, roll: 0.10, color: 0x49535c },
   wet: { grip: 0.32, roll: 0.065, color: 0x34798a },
   gravel: { grip: 0.60, roll: 0.23, color: 0x9d6d55 },
@@ -100,7 +102,14 @@ export const COURSES: Course[] = [
   },
 ]
 
-export const courseById = (id: string) => COURSES.find(course => course.id === id)
+export const endlessCourse:Course={
+  id:'endless',name:'끝없는 장바구니',english:'ENDLESS CART',difficulty:'장편',level:5,target:'10개 챕터',
+  description:'폐점한 마트에서 우주 엘리베이터까지, 사슬로 이어진 카트를 몰고 100원 동전을 되찾으세요.',
+  landmarks:['폐점 후 대형마트','공중 철도','천공의 폐허','100원 반납소'],
+  nodes:[],zones:[],obstacles:[],checkpoints:[],
+  look:{sky:0x263344,fog:0x697783,light:0xffffff,accent:0xd94b3e,land:0x384153},
+}
+export const courseById = (id: string) => id==='endless'?endlessCourse:COURSES.find(course => course.id === id)
 
 export type Sample = { p: Vec; heading: number; width: number; d: number; t: number; segment: number; bank: number; zone: Zone }
 export type Terrain = { vertices: Float32Array; indices: Uint32Array; surface: Surface; zone: Zone }

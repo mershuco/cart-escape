@@ -1,3 +1,6 @@
+import {TabletProbe} from './tabletProbe'
+import {coarsePointer} from './input'
+import {makeTowerWorld} from './towerWorld'
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { across, buildTrack, closestSample, sampleAtDistance, SURFACES, type Course, type Gate, type Prop, type Surface, type Track } from '../shared/courses'
@@ -725,7 +728,8 @@ type Frame = {state:Snapshot; t:number}
 export class RaceView {
   readonly renderer:T.WebGLRenderer
   readonly camera=new T.PerspectiveCamera(64,1,0.08,460)
-  private readonly world:ReturnType<typeof makeWorld>
+  private readonly world:ReturnType<typeof makeWorld>|ReturnType<typeof makeTowerWorld>
+  private cameraRoll=0
   private readonly vehicles=new Map<string,Vehicle>()
   private readonly chains:T.InstancedMesh[]=[]
   private readonly shadows=new Map<string,T.Mesh>()
@@ -742,11 +746,12 @@ export class RaceView {
   private cameraFocus=new T.Vector3()
   private readonly playerId:string
   private readonly canvas:HTMLCanvasElement
+  private readonly tabletProbe?:TabletProbe
   private readonly onFrame:(state:Snapshot,markers:{id:string;x:number;y:number;edge:boolean;angle:number}[])=>void
   private latest?:Snapshot
   private readonly collisionProps:Prop[]
   private aimTrack?:ReturnType<typeof closestSample>
-  private readonly touchDevice=navigator.maxTouchPoints>0
+  private readonly touchDevice=coarsePointer()||navigator.maxTouchPoints>0
   private resolutionScale=1
   private sampleTime=0
   private sampleFrames=0
@@ -755,14 +760,15 @@ export class RaceView {
   private qualityBounds={width:0,height:0}
 
   constructor(canvas:HTMLCanvasElement,course:Course,players:Player[],id:string,graphics:Graphics,
-    onFrame:RaceView['onFrame']) {
+    onFrame:RaceView['onFrame'],probeLocal?:boolean) {
     this.canvas=canvas;this.playerId=id;this.graphics=graphics;this.onFrame=onFrame
+    if(probeLocal!==undefined)this.tabletProbe=new TabletProbe(canvas,probeLocal)
     this.renderer=new T.WebGLRenderer({canvas,antialias:graphics!=='low' && !this.touchDevice,powerPreference:'high-performance'})
     this.renderer.outputColorSpace=T.SRGBColorSpace
     this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.22
     this.renderer.shadowMap.type=T.PCFShadowMap
-    this.world=makeWorld(course)
-    this.collisionProps=this.world.track.props
+    this.world=course.id==='endless'?makeTowerWorld():makeWorld(course)
+    this.collisionProps='nearby' in this.world?this.world.nearby:this.world.track.props
     const shadowMaterial=contactShadowMaterial()
     for (const player of players) {
       const shadow=new T.Mesh(shadowPlane,shadowMaterial)
@@ -874,6 +880,7 @@ export class RaceView {
     this.camera.position.copy(this.cameraCollision(base,this.camera.position))
     this.cameraFocus.lerp(focus,snap?1:1-Math.exp(-dt*10))
     this.camera.lookAt(this.cameraFocus)
+    if(this.cameraRoll)this.camera.rotateZ(-this.cameraRoll)
     this.camera.fov=lerp(this.camera.fov,61+Math.min(7,speed*0.54),factor)
     this.camera.updateProjectionMatrix();this.camera.updateMatrixWorld()
     this.resetCamera=false
@@ -885,12 +892,13 @@ export class RaceView {
 
   private frame=()=>{
     this.animation=requestAnimationFrame(this.frame)
-    const dt=Math.min(this.clock.getDelta(),0.075)
+    const frameSeconds=this.clock.getDelta()
+    const dt=Math.min(frameSeconds,0.075)
     if (!this.latest || document.hidden) return
     // Adapt only the 3D canvas. HUD, controls and physics keep their resolution and timing.
     if (this.touchDevice && dt>0) {
       this.sampleFrames++
-      this.sampleTime+=dt
+      this.sampleTime+=frameSeconds
       if (this.sampleTime>=2) {
         const fps=this.sampleFrames/this.sampleTime
         const next=clamp(this.resolutionScale+(fps<29?-0.1:fps>54?0.05:0),0.65,1)
@@ -907,6 +915,10 @@ export class RaceView {
     // Brief visual coasting only. Never extrapolate across a reset, impact or finish.
     const coast=b.carts.length>1 && b.phase==='racing' && !b.carts.some(c=>c.impact>0.25 || c.tipped)
       ?clamp((target-second.t)/1000,0,0.045):0
+    if('visit' in this.world){
+      const focus=b.carts.find(c=>c.id===this.playerId)??b.carts[0]
+      this.cameraRoll=this.world.visit(b,focus.p,this.graphics==='low'||this.touchDevice,dt,this.touchDevice && this.graphics==='low')
+    }
     const velocities=coast?b.carts.map(c=>vector(c.v)):[]
     b.carts.forEach((cart,i)=>{
       const model=this.vehicles.get(cart.id)
@@ -915,7 +927,8 @@ export class RaceView {
       if (coast) model.root.position.addScaledVector(velocities[i],coast)
       const shadow=this.shadows.get(cart.id)!
       this.shadowRay.ray.origin.copy(model.root.position)
-      const ground=cart.grounded>0 ? this.shadowRay.intersectObjects(this.world.roadMeshes,false)[0] : undefined
+      const drawShadow=cart.id===this.playerId || !(this.touchDevice && this.graphics==='low')
+      const ground=drawShadow && cart.grounded>0 ? this.shadowRay.intersectObjects(this.world.roadMeshes,false)[0] : undefined
       shadow.visible=Boolean(ground)
       if (ground?.face) {
         shadow.quaternion.setFromUnitVectors(up,ground.face.normal)
@@ -930,7 +943,7 @@ export class RaceView {
     b.chains.forEach((chain,index)=>{
       const mesh=this.chains[index]
       if (!mesh) return
-      mesh.visible=true
+      mesh.visible=!(b.tower && b.phase==='finished')
       const before=a.chains[index]?.points??chain.points
       const points=chain.points.map((p,i)=>{
         const point=vector(before[i]??p).lerp(p,f)
@@ -957,6 +970,7 @@ export class RaceView {
     })
     this.onFrame(this.latest,markers)
     this.renderer.render(this.world.scene,this.camera)
+    this.tabletProbe?.frame(performance.now(),this.latest,this.renderer.info.render.calls,this.graphics,this.playerId)
   }
 
   dispose() {
@@ -983,6 +997,27 @@ const highlights:Record<string,[number,number,number]>={
   sorting:[0.421,1,0.93], rooftop:[0.446,-1,1.0], harbor:[0.567,1,0.85], amusement:[0.972,1,0.94],
 }
 export function renderCoursePreview(canvas:HTMLCanvasElement,course:Course) {
+  if(course.id==='endless'){
+    const world=makeTowerWorld()
+    const s=world.track.samples.find(s=>s.segment===45&&s.t>=.44)!
+    const tower={time:13,section:s.segment,parked:0}
+    world.visit({tower} as Snapshot,s.p,false,1)
+    const renderer=new T.WebGLRenderer({canvas,antialias:true,preserveDrawingBuffer:true})
+    renderer.setSize(canvas.width,canvas.height,false)
+    renderer.toneMapping=T.ACESFilmicToneMapping
+    const camera=new T.PerspectiveCamera(55,canvas.width/canvas.height,0.1,310)
+    camera.position.copy(across(s.p,s.heading,25,13))
+    camera.position.addScaledVector(new T.Vector3(Math.sin(s.heading),0,Math.cos(s.heading)),-24)
+    camera.lookAt(vector(s.p))
+    const model=cartModel('#74eaba')
+    model.root.position.copy(s.p).addScaledVector(up,.7)
+    model.root.rotation.y=s.heading
+    model.cursor.visible=false
+    world.scene.add(model.root)
+    renderer.render(world.scene,camera)
+    renderer.dispose()
+    return
+  }
   const {scene,track}=makeWorld(course)
   const renderer=new T.WebGLRenderer({canvas,antialias:true,preserveDrawingBuffer:true})
   renderer.setSize(canvas.width,canvas.height,false)
