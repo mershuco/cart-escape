@@ -1,6 +1,6 @@
 import './style.css'
 import { COURSES, buildTrack, courseById, type Course } from '../shared/courses'
-import { magnitude, NEUTRAL, type ClientMessage, type Room, type ServerMessage, type Snapshot } from '../shared/model'
+import { COLORS, PHYSICS_HZ, magnitude, NEUTRAL, type ClientMessage, type Room, type ServerMessage, type Snapshot } from '../shared/model'
 import { icon } from './icons'
 import { defaultMode, Input, type InputMode, type InputPreference } from './input'
 import { GameAudio } from './audio'
@@ -10,7 +10,7 @@ const app=document.querySelector<HTMLDivElement>('#app')!
 const safe=(value:string)=>value.replace(/[&<>"']/g,s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]!))
 const initialInvite=(new URL(location.href).searchParams.get('room')??'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,5)
 type Settings={input:InputPreference;graphics:Graphics;volume:number}
-const defaults:Settings={input:'auto',graphics:'balanced',volume:0.64}
+const defaults:Settings={input:'auto',graphics:matchMedia('(pointer: coarse)').matches?'low':'balanced',volume:0.64}
 const readSettings=():Settings=>{
   try {return {...defaults,...JSON.parse(localStorage.getItem('cart-settings')??'{}')}}
   catch {return {...defaults}}
@@ -69,7 +69,7 @@ function connect() {
   socket=new WebSocket(address)
   socket.addEventListener('open',()=>{
     connection='online';paintConnection()
-    if (session) {
+    if (session && !local) {
       resumeStarted ||= Date.now()
       send({type:'resume',code:session.code,token:session.token})
     }
@@ -78,66 +78,94 @@ function connect() {
   socket.addEventListener('message',event=>{
     let message:ServerMessage
     try {message=JSON.parse(event.data)} catch {return}
-    if (message.type==='joined') {
-      session={id:message.id,token:message.token,code:message.room.code}
-      sessionStorage.setItem('cart-session',JSON.stringify(session))
-      room=message.room;waitingInvite='';pending=false;modalError='';paused=false;dialog=null
-      networkingSince=0;resumeStarted=0;wasConnected=true
-      setCourse(room.course)
-      clearInviteQuery()
-      mount()
-    } else if (message.type==='room') {
-      if (!room || message.room.code!==room.code) return
-      const old=room
-      room=message.room
-      setCourse(room.course)
-      if (room.phase==='lobby' && old.phase!=='lobby') {paused=false;dialog=null}
-      if (room.run!==old.run) {paused=false;dialog=null;latest=undefined}
-      mount()
-    } else if (message.type==='state') {
-      if (!room || message.state.run!==room.run) return
-      const state=message.state
-      if (latest && latest.run===state.run && state.seq<=latest.seq) return
-      const before=latest
-      latest=state
-      if (state.epoch!==before?.epoch || state.run!==before?.run) inputSequence=0
-      if (before?.run===state.run && before.epoch!==state.epoch) notice('체크포인트로 복귀했습니다')
-      if (before?.run===state.run && before.checkpoint!==state.checkpoint) notice(`체크포인트 ${state.checkpoint} 활성화`)
-      view?.update(state)
-      if (state.phase==='finished' && before?.phase!=='finished') {
-        audio.update(state,session?.id??'',false)
-        renderRacePanel()
-      }
-    } else if (message.type==='error') {
-      pending=false
-      if (message.code==='resume') {
-        room=undefined;session=undefined;latest=undefined
-        sessionStorage.removeItem('cart-session')
-        mount();toast(message.message)
-      } else if (message.code==='occupied') {
-        if (!wasConnected && Date.now()-resumeStarted>4800) {
-          session=undefined;room=undefined
-          sessionStorage.removeItem('cart-session')
-          mount();toast(message.message)
-        } else {
-          clearTimeout(reconnectTimer)
-          reconnectTimer=window.setTimeout(()=>{if (session) send({type:'resume',code:session.code,token:session.token})},1400)
-        }
-      } else if (dialog) {modalError=message.message;renderDialog()}
-      else toast(message.message)
-    }
+    if (!local) receive(message)
   })
   socket.addEventListener('close',()=>{
-    connection='offline';pending=false
+    connection='offline'
     networkingSince ||= Date.now()
-    input?.clear()
+    if (!local) {pending=false;input?.clear()}
     paintConnection()
     clearTimeout(reconnectTimer)
     reconnectTimer=window.setTimeout(connect,Math.min(3500,750+(Date.now()-networkingSince)*0.08))
   })
 }
 
+function receive(message:ServerMessage) {
+  if (message.type==='joined') {
+    session={id:message.id,token:message.token,code:message.room.code}
+    if (!local) sessionStorage.setItem('cart-session',JSON.stringify(session))
+    room=message.room;waitingInvite='';pending=false;modalError='';paused=false;dialog=null
+    networkingSince=0;resumeStarted=0;wasConnected=true
+    setCourse(room.course)
+    clearInviteQuery()
+    mount()
+  } else if (message.type==='room') {
+    if (!room || message.room.code!==room.code) return
+    const old=room
+    room=message.room
+    setCourse(room.course)
+    if (room.phase==='lobby' && old.phase!=='lobby') {paused=false;dialog=null}
+    if (room.run!==old.run) {paused=false;dialog=null;latest=undefined}
+    mount()
+  } else if (message.type==='state') {
+    if (!room || message.state.run!==room.run) return
+    const state=message.state
+    if (latest && latest.run===state.run && state.seq<=latest.seq) return
+    const before=latest
+    latest=state
+    if (state.epoch!==before?.epoch || state.run!==before?.run) inputSequence=0
+    if (before?.run===state.run && before.epoch!==state.epoch) notice('체크포인트로 복귀했습니다')
+    if (before?.run===state.run && before.checkpoint!==state.checkpoint) notice(`체크포인트 ${state.checkpoint} 활성화`)
+    view?.update(state)
+    if (state.phase==='finished' && before?.phase!=='finished') {
+      audio.update(state,session?.id??'',false)
+      renderRacePanel()
+    }
+  } else if (message.type==='error') {
+    pending=false
+    if (message.code==='resume') {
+      room=undefined;session=undefined;latest=undefined
+      sessionStorage.removeItem('cart-session')
+      mount();toast(message.message)
+    } else if (message.code==='occupied') {
+      if (!wasConnected && Date.now()-resumeStarted>4800) {
+        session=undefined;room=undefined
+        sessionStorage.removeItem('cart-session')
+        mount();toast(message.message)
+      } else {
+        clearTimeout(reconnectTimer)
+        reconnectTimer=window.setTimeout(()=>{if (session) send({type:'resume',code:session.code,token:session.token})},1400)
+      }
+    } else if (dialog) {modalError=message.message;renderDialog()}
+    else toast(message.message)
+  }
+}
+
+let local=false
+let simulator:typeof import('../server/physics')|undefined
+let practice:import('../server/physics').Race|undefined
+let accumulated=0
 function send(message:ClientMessage) {
+  if (local && room) {
+    if (message.type==='start'||message.type==='retry') {
+      practice?.dispose()
+      practice=new simulator!.Race(selected,['local'],room.run+1)
+      accumulated=0
+      receive({type:'room',room:{...room,run:practice.run,phase:'countdown'}})
+      receive({type:'state',state:practice.snapshot()})
+    } else if (message.type==='vote') {
+      practice?.reset()
+    } else if (message.type==='course') {
+      receive({type:'room',room:{...room,course:message.course}})
+    } else if (message.type==='leave'||message.type==='lobby') {
+      practice?.dispose()
+      practice=undefined
+      latest=undefined
+      if (message.type==='leave') local=false
+      else receive({type:'room',room:{...room,phase:'lobby'}})
+    }
+    return true
+  }
   if (socket?.readyState===WebSocket.OPEN) {socket.send(JSON.stringify(message));return true}
   if (message.type!=='input') toast('서버에 다시 연결 중입니다.')
   return false
@@ -219,12 +247,12 @@ function renderTitle() {
   </main>${footer()}<div id="modal"></div><div class="toast" id="toast" role="status"></div>`
 }
 function lobbyMember(player:Room['players'][number],index:number,host:boolean,total:number) {
-  const role=index===0?'선두':index===total-1?'후미':'중간'
+  const role=total===1?'중앙':index===0?'왼쪽':index===total-1?'오른쪽':'중간'
   return `<div class="member" style="--player:${player.color}">
     <div class="slot-number">${String(index+1).padStart(2,'0')}</div>
     <div class="member-identity"><b>${safe(player.name)} ${player.id===session?.id?'<span>나</span>':''}</b><small>${role}${player.id===room?.host?' · 방장':''}</small></div>
     <span class="member-status ${player.ready?'ready':''}">${!player.connected?'연결 끊김':room?.solo?'연습':player.ready?'준비 완료':'대기 중'}</span>
-    ${host&&!room?.solo?`<div class="orders">${iconButton('앞으로 이동','move:'+player.id+':-1','up',index===0?'disabled':'')}${iconButton('뒤로 이동','move:'+player.id+':1','down',index===total-1?'disabled':'')}</div>`:''}
+    ${host&&!room?.solo?`<div class="orders">${iconButton('왼쪽으로 이동','move:'+player.id+':-1','up',index===0?'disabled':'')}${iconButton('오른쪽으로 이동','move:'+player.id+':1','down',index===total-1?'disabled':'')}</div>`:''}
   </div>`
 }
 function renderLobby() {
@@ -359,7 +387,7 @@ function paintRace(state:Snapshot,markers:{id:string;x:number;y:number;edge:bool
   setText('countdown',state.phase==='countdown'?String(Math.ceil(state.countdown)):state.time<0.64?'출발!':'')
   const deviceMessage=state.device.mode==='warning'?'발판 출발 · 브레이크를 잡으세요':state.device.mode==='moving'?'발판 이동 중':state.device.mode==='landed'?'반대편 부두에 도착했습니다':''
   const recoveryControl=inputMode==='touch'?'조이스틱 좌우':inputMode==='gamepad'?'왼쪽 스틱 좌우':'← / → 또는 A / D'
-  setText('race-notice',snapshotNotice || (cart.tipped?`전복 · ${recoveryControl} 입력을 유지해 일어나세요`:deviceMessage))
+  setText('race-notice',snapshotNotice || (cart.tipped?`전복 · ${cart.recoverSide===1?'← 왼쪽':cart.recoverSide===-1?'오른쪽 →':recoveryControl} 유지`:deviceMessage))
   const team=$('team-hud')
   if (team) {
     const html=room.players.map((player,i)=>{
@@ -371,11 +399,11 @@ function paintRace(state:Snapshot,markers:{id:string;x:number;y:number;edge:bool
   }
   const chain=$('chain-hud')
   if (chain && !room.solo) {
-    const html=[['앞',state.chains[index-1]],['뒤',state.chains[index]]].map(([side,value])=>{
+    const html=[['왼쪽',state.chains[index-1]],['오른쪽',state.chains[index]]].map(([side,value])=>{
       const data=typeof value==='string'?undefined:value
       const tension=data?.tension??0
       const level=tension>0.76?'strong':tension>0.44?'pull':'loose'
-      return `<div data-tension="${level}" class="${data?'':'no-chain'}">${icon(side==='앞'?'up':'down',16)}<span>${side} 팀원</span><b>${data?(level==='strong'?icon('danger',13)+' 강한 당김':level==='pull'?icon('chain',13)+' 당김':'느슨함'):'없음'}</b></div>`
+      return `<div data-tension="${level}" class="${data?'':'no-chain'}">${icon(side==='왼쪽'?'left':'right',16)}<span>${side} 팀원</span><b>${data?(level==='strong'?icon('danger',13)+' 강한 당김':level==='pull'?icon('chain',13)+' 당김':'느슨함'):'없음'}</b></div>`
     }).join('')
     if (chain.innerHTML!==html) chain.innerHTML=html
   }
@@ -463,14 +491,30 @@ function renderDialog() {
 }
 
 let detailCourse=COURSES[0]
-function enterPractice(course:Course) {
+async function enterPractice(course:Course) {
   audio.enable()
   const nick=localStorage.getItem('cart-nickname')||'카트 라이더'
-  if (send({type:'create',name:nick,solo:true,course:course.id})) {
-    pending=true
-    const control=document.querySelector<HTMLButtonElement>('[data-action="practice"]')
-    if (control) control.disabled=true
-  }
+  if (pending || session) return
+  pending=true
+  const control=document.querySelector<HTMLButtonElement>('[data-action="practice"]')
+  if (control) {control.disabled=true;control.textContent='연습 준비 중…'}
+  try {
+    if (!simulator) {
+      const engine=await import('../server/physics')
+      await engine.initPhysics()
+      simulator=engine
+    }
+    if (session || room) return
+    local=true
+    receive({type:'joined',id:'local',token:'',room:{
+      code:'LOCAL',host:'local',solo:true,course:course.id,phase:'lobby',run:0,votes:0,expired:false,
+      players:[{id:'local',name:nick,color:COLORS[0],connected:true,ready:true}]
+    }})
+  } catch (error) {
+    console.error(error)
+    toast('연습 모드를 불러오지 못했습니다.')
+    if (control) {control.disabled=false;control.textContent='혼자 연습'}
+  } finally {pending=false}
 }
 function copyInvite() {
   if (!room) return
@@ -563,6 +607,7 @@ const neutral=()=>{
 window.addEventListener('blur',neutral)
 document.addEventListener('visibilitychange',neutral)
 
+let sentSteer=0
 let previousFrame=performance.now(), lastInput=0
 function update(now:number) {
   requestAnimationFrame(update)
@@ -570,8 +615,22 @@ function update(now:number) {
   previousFrame=now
   if (!input) return
   const {cameraX,cameraY,...drive}=input.read(dt)
+  view?.setSteering(drive.steer)
   if (cameraX||cameraY) view?.orbit(cameraX,cameraY)
-  if (!latest || latest.phase!=='racing'||now-lastInput<33) return
+  if (practice && room) {
+    if (!view || paused || document.hidden || practice.phase==='finished') return
+    accumulated+=dt*PHYSICS_HZ
+    if (accumulated<1) return
+    const inputs=new Map([['local',drive]])
+    while (accumulated>=1) {practice.step(inputs);accumulated--}
+    const state=practice.snapshot()
+    room.phase=state.phase
+    receive({type:'state',state})
+    return
+  }
+  const changed=Math.sign(drive.steer)!==Math.sign(sentSteer)
+  if (!latest || latest.phase!=='racing'||(!changed && now-lastInput<33)) return
+  sentSteer=drive.steer
   lastInput=now
   send({type:'input',run:latest.run,epoch:latest.epoch,seq:++inputSequence,drive})
 }

@@ -23,6 +23,10 @@ export function followCourse(course: string, track: Track, state: Snapshot) {
       const side=(prop.p.x-current.p.x)*Math.cos(current.heading)-(prop.p.z-current.p.z)*Math.sin(current.heading)
       offset(-Math.sign(side)*2.2)
     }
+    // Merge from the starting grid once the preceding cart has cleared the lane.
+    const harborTeam=course==='harbor' && state.carts.length>1
+    const merging=state.carts.length>1 && state.time<8
+    if (merging) offset(((state.carts.length-1)/2-slot)*2.05*clamp(((harborTeam?8:6)-state.time)/3,0,1))
     const delta=Math.atan2(dx,dz)-Math.atan2(forward.x,forward.z)
     const turn=Math.atan2(Math.sin(delta),Math.cos(delta))
     let target=Math.abs(turn)>0.45?3.4:current.zone.surface==='wet'?6:8.7
@@ -33,7 +37,8 @@ export function followCourse(course: string, track: Track, state: Snapshot) {
       if (state.device.mode==='warning' || state.device.mode==='moving') target=0
       else if (cart.p.z>start-5) target=clamp((stop-cart.p.z)*1.6,0,target)
     }
-    const steer=clamp(turn*2.4,-1,1)
+    if (merging && state.time<slot*0.46) target=0
+    const steer=harborTeam && state.time<4?0:clamp(turn*2.4,-1,1)
     drives.set(cart.id,{
       steer,push:speed<target?1:0,brake:speed>target+0.24?Math.min(1,(speed-target)*0.65):0,
       lean:cart.tipped?1:steer*0.48,

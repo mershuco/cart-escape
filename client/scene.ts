@@ -708,6 +708,8 @@ export class RaceView {
   private latest?:Snapshot
   private readonly collisionProps:Prop[]
   private aimTrack?:ReturnType<typeof closestSample>
+  private localSteer=0
+  setSteering(value:number) {this.localSteer=value}
   private qualityBounds={width:0,height:0}
 
   constructor(canvas:HTMLCanvasElement,course:Course,players:Player[],id:string,graphics:Graphics,
@@ -738,11 +740,12 @@ export class RaceView {
   private resize() {
     const width=this.canvas.clientWidth,height=this.canvas.clientHeight
     if (!width||!height) return
-    const ratio=this.graphics==='low'?0.72:this.graphics==='balanced'?Math.min(1.2,devicePixelRatio):Math.min(1.65,devicePixelRatio)
+    const ratio=this.graphics==='low'?Math.min(0.72,Math.sqrt(720000/(width*height))):this.graphics==='balanced'?Math.min(1.2,devicePixelRatio):Math.min(1.65,devicePixelRatio)
     this.renderer.setPixelRatio(ratio)
     this.renderer.setSize(width,height,false)
     const shadows=this.graphics==='high'
     this.renderer.shadowMap.enabled=shadows;this.world.sun.castShadow=shadows
+    this.camera.far=this.graphics==='low'?220:460
     this.camera.aspect=width/height;this.camera.updateProjectionMatrix()
     this.qualityBounds={width,height}
   }
@@ -773,7 +776,7 @@ export class RaceView {
     model.legs.forEach((leg,i)=>{leg.rotation.x=Math.sin(performance.now()/108+i*Math.PI)*clamp(Math.abs(velocity.z)*0.027,0,0.30)})
     model.wheels.forEach((wheel,i)=>{
       wheel.position.y=-0.30-lerp(a.wheels[i],b.wheels[i],f)+0.15
-      if (i<2) wheel.rotation.y=lerp(a.steer,b.steer,f)*0.43
+      if (i<2) wheel.rotation.y=(self && this.latest?.phase==='racing'?this.localSteer:lerp(a.steer,b.steer,f))*0.43
       model.tires[i].rotation.x+=velocity.z*dt/0.15
     })
     model.cursor.visible=!self
@@ -832,11 +835,11 @@ export class RaceView {
     this.animation=requestAnimationFrame(this.frame)
     const dt=Math.min(this.clock.getDelta(),0.075)
     if (!this.latest || document.hidden) return
-    const target=performance.now()-105
+    const target=performance.now()-(this.latest.carts.length===1?0:48)
     while (this.buffer.length>2 && this.buffer[1].t<=target) this.buffer.shift()
     const first=this.buffer[0],second=this.buffer[1]??first
     const a=first.state,b=second.state
-    const f=first===second?1:clamp((target-first.t)/(second.t-first.t),0,1)
+    const f=first===second || second.t<=first.t?1:clamp((target-first.t)/(second.t-first.t),0,1)
     b.carts.forEach((cart,i)=>{
       const model=this.vehicles.get(cart.id)
       if (!model) return

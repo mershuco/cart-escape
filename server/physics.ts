@@ -133,7 +133,7 @@ export class Race {
     this.carts.length = 0
     this.chains.length = 0
     this.playerIds.forEach((id,slot)=>{
-      const {p,yaw,pitch} = spawnAt(this.track,gate,slot)
+      const {p,yaw,pitch} = spawnAt(this.track,gate,slot,this.playerIds.length)
       const heading=yawRotation(yaw)
       const sinPitch=Math.sin(pitch/2), cosPitch=Math.cos(pitch/2)
       const rotation={x:heading.w*sinPitch,y:heading.y*cosPitch,z:-heading.y*sinPitch,w:heading.w*cosPitch}
@@ -179,7 +179,20 @@ export class Race {
     this.world.propagateModifiedBodyPositionsToColliders()
   }
 
-  private rightCart(cart: Cart, direction: number, up: Vec, forward: Vec, speed: number) {
+  private recoveryAxis(body: Body, up: Vec) {
+    const {heading}=closestSample(this.track,body.translation())
+    const left={x:Math.cos(heading),y:0,z:-Math.sin(heading)}
+    const wheels=-dot(up,left)
+    let side=up.y> -0.94 && Math.abs(wheels)>0.18 ? Math.sign(wheels) : 0
+    if (!side) {
+      const blocked=(sign:number)=>this.wallAhead(body,body.translation(),scale(left,sign),1.6)
+      if (blocked(1)) side=-1
+      else if (blocked(-1)) side=1
+    }
+    return {left,side}
+  }
+
+  private rightCart(cart: Cart, direction: number, up: Vec, speed: number) {
     const {body}=cart
     if (Math.abs(direction)<0.25 || speed>5 || up.y>0.88 || (!cart.tipped && !cart.recoveryDirection)) return 0
     const position=body.translation()
@@ -188,10 +201,9 @@ export class Race {
     if (!floor || floor.normal.y<0.4) return 0
 
     const velocity=body.linvel()
-    const right=unit(cross(UP,forward))
-    let playerDirection=cart.recoveryDirection || Math.sign(direction)
-    if (magnitude(right)>0.1 && this.wallAhead(body,position,scale(right,playerDirection),1.6) &&
-        !this.wallAhead(body,position,scale(right,-playerDirection),1.6)) playerDirection*=-1
+    const {left:right,side}=this.recoveryAxis(body,up)
+    const playerDirection=Math.sign(direction)
+    if (side && side!==playerDirection) return 0
     const towardUpright=cross(up,UP)
     // From the roof, either direction can begin the roll. Once on a side, finish over the nearest wheels.
     const axis=up.y< -0.94 && magnitude(right)>0.1 ? scale(cross(right,UP),-playerDirection) : unit(towardUpright)
@@ -224,7 +236,7 @@ export class Race {
     const body=cart.body, rotation=body.rotation(), p=body.translation(), v=body.linvel()
     const up=rotate(UP,rotation), forward=rotate({x:0,y:0,z:1},rotation)
     const right=rotate({x:1,y:0,z:0},rotation)
-    cart.steer += (drive.steer-cart.steer)*0.15
+    cart.steer += (drive.steer-cart.steer)*0.48
     cart.lean += (drive.lean-cart.lean)*0.15
     cart.tipped=up.y<0.35
     const headingSpeed=dot(v,forward)
@@ -275,12 +287,12 @@ export class Race {
         this.turnAwayFromWall(body,p,forward,drive.steer)
       }
     }
-    if (Math.abs(cart.lean)>0.07) {
+    if (!cart.tipped && Math.abs(cart.lean)>0.07) {
       const torso=add(p,add(scale(up,0.75),scale(right,cart.lean*0.44)))
       body.applyImpulseAtPoint({x:0,y:-Math.abs(cart.lean)*93*DT,z:0},torso,true)
     }
-    const recoveryDirection=Math.abs(drive.steer)>0.25 ? drive.steer : drive.lean
-    cart.recoveryDirection=this.rightCart(cart,recoveryDirection,up,forward,magnitude(v))
+    const recoveryDirection=drive.steer
+    cart.recoveryDirection=this.rightCart(cart,recoveryDirection,up,magnitude(v))
     if (this.course.id==='rooftop' && p.y>54 && p.z>395 && p.z<660) {
       const row=closestSample(this.track,p)
       const gust=(row.zone.wind??0)*(0.63+0.37*Math.sin(this.ticks*DT*0.89))
@@ -398,7 +410,7 @@ export class Race {
   snapshot(): Snapshot {
     const carts: CartState[]=this.carts.map(cart=>({
       id:cart.id,p:cart.body.translation(),q:cart.body.rotation(),v:cart.body.linvel(),steer:cart.steer,
-      lean:cart.lean,wheels:[...cart.wheels],grounded:cart.grounded,tipped:cart.tipped,impact:cart.impact,
+      lean:cart.lean,wheels:[...cart.wheels],grounded:cart.grounded,tipped:cart.tipped,recoverSide:cart.tipped?this.recoveryAxis(cart.body,rotate(UP,cart.body.rotation())).side:0,impact:cart.impact,
     }))
     const chains: ChainState[]=this.chains.map((chain,i)=>{
       const points=[this.rearAnchor(this.carts[i]),...chain.bodies.map(body=>body.translation()),this.rearAnchor(this.carts[i+1])]

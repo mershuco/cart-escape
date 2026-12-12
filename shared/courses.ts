@@ -265,10 +265,13 @@ export function sampleAtDistance(track: Track, d: number): Sample {
   const heading= a.heading + Math.atan2(Math.sin(b.heading-a.heading),Math.cos(b.heading-a.heading))*blend
   return {...b,p:mix(a.p,b.p,blend),heading,width:lerp(a.width,b.width,blend),d:lerp(a.d,b.d,blend)}
 }
-export function spawnAt(track: Track, gate: Gate, slot: number) {
-  const distance=gate.d-slot*CART_SPACING-1
+export function spawnAt(track: Track, gate: Gate, slot: number, count=1) {
+  const grid=gate===track.start
+  const distance=gate.d-(grid?0:slot*CART_SPACING)-1
   const s=sampleAtDistance(track,distance)
   const tangent=sub(sampleAtDistance(track,distance+0.7).p,sampleAtDistance(track,distance-0.7).p)
   const pitch=Math.atan2(-tangent.y,Math.hypot(tangent.x,tangent.z))
-  return { p:{...s.p,y:s.p.y+CART_START_HEIGHT/Math.cos(pitch)}, yaw:s.heading, pitch }
+  const spacing=Math.min(2.05,(s.width-3)/Math.max(1,count-1))
+  const lateral=grid?((count-1)/2-slot)*spacing:0
+  return { p:across(s.p,s.heading,lateral,CART_START_HEIGHT/Math.cos(pitch)), yaw:s.heading, pitch }
 }

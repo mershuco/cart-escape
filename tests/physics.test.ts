@@ -25,6 +25,8 @@ test('all starting grids hold through countdown then coast downhill with no inpu
     const race=new Race(course,['a','b','c','d'],1)
     try {
       const grid=race.snapshot().carts
+      assert.ok(grid.every(c=>Math.abs((c.p.z-grid[0].p.z)*Math.cos(race.track.start.heading)+(c.p.x-grid[0].p.x)*Math.sin(race.track.start.heading))<0.03))
+      assert.ok(grid.slice(1).every((c,i)=>grid[i].p.x-c.p.x>1.5))
       steps(race,179)
       assert.equal(race.phase,'countdown')
       assert.deepEqual(race.snapshot().carts.map(cart=>cart.p),grid.map(cart=>cart.p))
@@ -102,7 +104,7 @@ test('steering after a frontal rail crash backs the cart clear and turns it',()=
   }
 })
 
-test('a flipped cart can get back onto its wheels in either direction while chained to a teammate',()=>{
+test('a flipped cart can get back onto its wheels only with matching steering while chained to a teammate',()=>{
   for (const steer of [-1,1]) {
     for (const angle of [-Math.PI/2,Math.PI/2,Math.PI]) {
       const race=new Race(straight,['a','b'],1)
@@ -114,6 +116,12 @@ test('a flipped cart can get back onto its wheels in either direction while chai
         steps(race,36)
         const before=race.snapshot()
         assert.ok(before.carts[1].tipped)
+        if (angle!==Math.PI) {
+          assert.equal(before.carts[1].recoverSide,Math.sign(angle))
+          steps(race,45,new Map([['b',{...NEUTRAL,steer:-Math.sign(angle),lean:Math.sign(angle)}]]))
+          assert.ok(race.snapshot().carts[1].tipped)
+          if (steer!==Math.sign(angle)) continue
+        }
         steps(race,75,new Map([['b',{...NEUTRAL,steer}]]))
         const after=race.snapshot()
         assert.ok(!after.carts[1].tipped && after.carts[1].grounded>=2)
@@ -131,16 +139,16 @@ test('a cart against the rail can use the open side to recover',()=>{
   const race=new Race(straight,['a','b'],1)
   try {
     steps(race,183)
-    translateTrain(race,{x:4.55,y:0,z:0})
-    const cart=race.carts[1].body
+    translateTrain(race,{x:4.55-race.carts[0].body.translation().x,y:0,z:0})
+    const cart=race.carts[0].body
     cart.setRotation({x:0,y:0,z:1,w:0},true)
     cart.setTranslation({...cart.translation(),y:0.72},true)
     steps(race,36)
-    const before=race.snapshot().carts[1]
+    const before=race.snapshot().carts[0]
     assert.ok(before.tipped)
-    steps(race,75,new Map([['b',{...NEUTRAL,steer:1}]]))
+    steps(race,75,new Map([['a',{...NEUTRAL,steer:-1}]]))
     const state=race.snapshot()
-    const after=state.carts[1]
+    const after=state.carts[0]
     assert.ok(!after.tipped && after.grounded>=2 && after.p.x<before.p.x-0.5)
     assert.equal(state.resets,0)
   } finally {race.dispose()}
@@ -177,7 +185,7 @@ test('four carts transmit tension, preserve their attachment points and reset to
     }
     const pulling=race.snapshot()
     assert.ok(highest>quiet.chains[0].tension+0.32)
-    assert.ok(pulling.carts[3].p.z>quiet.carts[3].p.z+0.10)
+    assert.ok(magnitude(sub(pulling.carts[3].p,quiet.carts[3].p))>0.10)
     for (const [i,chain] of pulling.chains.entries()) {
       const front=pulling.carts[i], rear=pulling.carts[i+1]
       assert.ok(magnitude(sub(chain.points[0],add(front.p,rotate(CART_REAR_HOOK,front.q))))<0.001)
@@ -193,7 +201,7 @@ test('four carts transmit tension, preserve their attachment points and reset to
     assert.ok(reset.time>pulling.time)
     assert.deepEqual(reset.carts.map(c=>c.id),ids)
     reset.carts.forEach((cart,index)=>{
-      const expected=spawnAt(race.track,race.track.start,index)
+      const expected=spawnAt(race.track,race.track.start,index,ids.length)
       assert.ok(magnitude(sub(cart.p,expected.p))<0.0001,JSON.stringify(cart.p))
       assert.equal(magnitude(cart.v),0)
     })
@@ -232,7 +240,7 @@ test('work platform waits for every cart and lowers its exit barrier at the far 
     const ids=race.carts.map(c=>c.id)
     const parked=new Map(ids.map(id=>[id,{...NEUTRAL,brake:1}]))
     const position=race.carts[0].body.translation()
-    translateTrain(race,sub({x:a.x,y:a.y+0.70,z:a.z+8},position))
+    translateTrain(race,sub({x:a.x+3.075,y:a.y+0.70,z:a.z+0.25},position))
     steps(race,110,parked)
     assert.equal(race.snapshot().device.mode,'waiting')
     translateTrain(race,{x:0,y:0,z:6.2})

@@ -31,7 +31,7 @@ export const rotate = (a: Vec, q: Quat): Vec => {
 export type Phase = 'lobby' | 'countdown' | 'racing' | 'finished'
 export type Player = { id: string; name: string; ready: boolean; connected: boolean; color: string }
 export type Room = { code: string; host: string; solo: boolean; course: string; phase: Phase; players: Player[]; run: number; votes: number; expired: boolean }
-export type CartState = { id: string; p: Vec; q: Quat; v: Vec; steer: number; lean: number; wheels: number[]; grounded: number; tipped: boolean; impact: number }
+export type CartState = { id: string; p: Vec; q: Quat; v: Vec; steer: number; lean: number; wheels: number[]; grounded: number; tipped: boolean; recoverSide?: number; impact: number }
 export type ChainState = { points: Vec[]; tension: number; contact: boolean }
 export type DeviceState = { platform: number; mode: 'waiting' | 'warning' | 'moving' | 'landed' }
 export type Snapshot = { run: number; seq: number; epoch: number; phase: Phase; time: number; countdown: number; checkpoint: number; resets: number; finish: number; carts: CartState[]; chains: ChainState[]; device: DeviceState }
