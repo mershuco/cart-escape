@@ -73,17 +73,23 @@ function connect() {
   socket=new WebSocket(address)
   socket.addEventListener('open',()=>{
     connection='online';paintConnection()
-    if (session && !local) {
-      resumeStarted ||= Date.now()
-      send({type:'resume',code:session.code,token:session.token})
-    }
-    else if (waitingInvite && !room) {dialog='join';renderDialog()}
+    if (!session && waitingInvite && !room) {dialog='join';renderDialog()}
   })
   socket.addEventListener('message',event=>{
     let message:ServerMessage
     try {message=JSON.parse(event.data)} catch {return}
     if(message.type==='hello'){
       serverFeatures=message.features??[]
+      if (session && !local) {
+        if (serverFeatures.includes('endless-challenge')) {
+          resumeStarted ||= Date.now()
+          send({type:'resume',code:session.code,token:session.token})
+        } else if (!room) {
+          session=undefined
+          sessionStorage.removeItem('cart-session')
+          if (waitingInvite) {dialog='join';renderDialog()}
+        }
+      }
       return
     }
     if (!local) receive(message)

@@ -13,7 +13,7 @@ let passed=0
 for(const s of sections.filter(s=>!targets.length||targets.includes(s.id))){
  const race=sharedRace??new Race(endlessCourse,['a'],1,s.index)
  race.phase='racing'
- let high=0,when=0,done=false
+ let high=0,when=0,done=false,runeLaunch=false
  const local=devices.filter(d=>d.section===s.index),samples=Array.from({length:Math.ceil(s.length)},(_,i)=>s.at(i))
  let c=race.carts[0]
  let i=continuous&&s.index>0?0:10
@@ -57,6 +57,16 @@ for(const s of sections.filter(s=>!targets.length||targets.includes(s.id))){
     if(i<68)offset=clamp((i-11)/14,0,1)*6
     else offset=6*clamp((82-i)/14,0,1)
     targetSpeed=4.2
+  }
+  if(s.id==='09-02'&&station<191){
+    const first=local.find(d=>d.kind==='rune')!
+    const arrival=poseAt(first,{...tower,time:tower.time+2.25})
+    runeLaunch ||= station>=12 && arrival.visible && arrival.progress<.20
+    targetSpeed=runeLaunch?16:clamp((12.2-station)*1.15,0,4)
+  }
+  if(s.id==='10-02'&&station<28){
+    const ramp=local.find(d=>d.kind==='ramp')!
+    if(Math.abs(poseAt(ramp,tower).pitch-ramp.pose.pitch)>.03)targetSpeed=clamp((26-station)*1.3,0,4)
   }
   const jump=jumps.find(j=>j.id===s.id&&i>=j.launch-(j.gap>=23?135:60)&&i<j.launch)
   if(jump&&Math.abs(turn)<.15)targetSpeed=jump.gap>12?22:13

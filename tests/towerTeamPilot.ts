@@ -80,9 +80,9 @@ try {
         }
         if(s.id==='08-04'&&d>18)lane=6
         if(s.index===0) {
-          lane=((count-1)/2-i)*2.05*clamp((28-d)/11,0,1)
-          if(d<31)desiredSpeed=4.6
-          if(state.time<i*.72)stopAt=10
+          lane=((count-1)/2-i)*2.05
+          desiredSpeed=5
+          if(d>38)desiredSpeed=4.1
         }
         if(lift)stopAt=lift.d+(count-1)*formationGap*.5-i*formationGap
 
@@ -102,13 +102,11 @@ try {
           stopAt=60
         }
 
-        const earlyGrid=s.index===0 && d<26
-        if(i>0&&stopAt===undefined){
+        if(i>0&&s.index!==0&&stopAt===undefined){
           const predecessor=state.carts[i-1]
           const gap=coords[i-1].d-d
           const leadSpeed=Math.hypot(predecessor.v.x,predecessor.v.z)
-          const desiredGap=earlyGrid?2.25:formationGap
-          const followerSpeed=leadSpeed+(gap-desiredGap)*1.7
+          const followerSpeed=leadSpeed+(gap-formationGap)*1.7
           desiredSpeed=Math.min(desiredSpeed+1.2,Math.max(0,followerSpeed))
           if(jump&&d>jump.launch-12)desiredSpeed=Math.max(desiredSpeed,17)
         }
