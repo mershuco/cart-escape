@@ -700,12 +700,13 @@ function updateChain(mesh:T.InstancedMesh,points:Vec[],tension:number) {
   for (let i=1;i<points.length;i++) {
     const a=points[i-1]
     delta.copy(points[i]).sub(a)
-    dir.copy(delta).normalize()
+    const length=delta.length()
+    dir.copy(delta).divideScalar(length||1)
     for (let j=0;j<3;j++) {
       temp.position.copy(a).addScaledVector(delta,(j+0.5)/3)
       temp.quaternion.setFromUnitVectors(up,dir)
       temp.rotateY((n%2)*Math.PI/2)
-      temp.scale.set(0.53,Math.max(0.30,delta.length()*2.85),0.59)
+      temp.scale.set(0.53,Math.max(0.30,length*2.85),0.59)
       temp.updateMatrix();mesh.setMatrixAt(n++,temp.matrix)
     }
   }
@@ -732,6 +733,14 @@ export class RaceView {
   private cameraRoll=0
   private readonly vehicles=new Map<string,Vehicle>()
   private readonly chains:T.InstancedMesh[]=[]
+  private readonly links:T.Vector3[][]=[]
+  private readonly velocities:T.Vector3[]=[]
+  private readonly rotation=new T.Quaternion()
+  private readonly velocity=new T.Vector3()
+  private readonly hits:T.Intersection[]=[]
+  private readonly obstacleRay=new T.Ray()
+  private readonly obstacleBox=new T.Box3()
+  private readonly hitPoint=new T.Vector3()
   private readonly shadows=new Map<string,T.Mesh>()
   private readonly shadowRay=new T.Raycaster(new T.Vector3(),new T.Vector3(0,-1,0),0,2.2)
   private readonly buffer:Frame[]=[]
@@ -769,6 +778,7 @@ export class RaceView {
     this.collisionProps='nearby' in this.world?this.world.nearby:this.world.track.props
     const shadowMaterial=contactShadowMaterial()
     for (const player of players) {
+      this.velocities.push(new T.Vector3())
       const shadow=new T.Mesh(shadowPlane,shadowMaterial)
       shadow.visible=false
       this.world.scene.add(shadow);this.shadows.set(player.id,shadow)
@@ -776,6 +786,7 @@ export class RaceView {
       model.root.visible=false
     }
     for (let i=1;i<players.length;i++) {
+      this.links.push(Array.from({length:CHAIN_SEGMENTS+1},()=>new T.Vector3()))
       const chain=chainModel(this.touchDevice);chain.visible=false;this.chains.push(chain);this.world.scene.add(chain)
     }
     this.observer=new ResizeObserver(()=>this.resize());this.observer.observe(canvas)
@@ -789,8 +800,7 @@ export class RaceView {
     const ratio=this.graphics==='low'?Math.min(0.72,Math.sqrt(720000/(width*height))):this.graphics==='balanced'?Math.min(1.2,devicePixelRatio):Math.min(1.65,devicePixelRatio)
     const budget=this.graphics==='low'?520000:this.graphics==='balanced'?780000:1300000
     const mobileRatio=Math.min(ratio,Math.sqrt(budget/(width*height)))*this.resolutionScale
-    this.renderer.setPixelRatio(this.touchDevice?mobileRatio:ratio)
-    this.renderer.setSize(width,height,false)
+    this.renderer.setDrawingBufferSize(width,height,this.touchDevice?mobileRatio:ratio)
     const shadows=this.graphics==='high'
     this.renderer.shadowMap.enabled=shadows;this.world.sun.castShadow=shadows
     this.camera.far=this.graphics==='low'?220:460
@@ -820,13 +830,13 @@ export class RaceView {
 
   private positionCart(model:Vehicle, a:CartState, b:CartState, f:number,dt:number,self:boolean) {
     model.root.visible=true
-    model.root.position.lerpVectors(vector(a.p),vector(b.p),f)
-    model.root.quaternion.copy(a.q).slerp(new T.Quaternion().copy(b.q),f)
+    model.root.position.copy(a.p).lerp(b.p,f)
+    model.root.quaternion.copy(a.q).slerp(this.rotation.copy(b.q),f)
     const lean=lerp(a.lean,b.lean,f)
     model.rider.rotation.z=-lean*0.34
     model.head.rotation.z=-lean*0.17
     model.mouth.scale.y=0.025+Math.min(0.08,magnitude(b.v)*0.002+b.impact*0.06+(b.tipped?0.05:0))
-    const velocity=vector(b.v).applyQuaternion(model.root.quaternion.clone().invert())
+    const velocity=this.velocity.copy(b.v).applyQuaternion(this.rotation.copy(model.root.quaternion).invert())
     model.legs.forEach((leg,i)=>{leg.rotation.x=Math.sin(performance.now()/108+i*Math.PI)*clamp(Math.abs(velocity.z)*0.027,0,0.30)})
     model.wheels.forEach((wheel,i)=>{
       wheel.position.y=-0.30-lerp(a.wheels[i],b.wheels[i],f)+0.15
@@ -840,13 +850,14 @@ export class RaceView {
     const offset=wanted.clone().sub(target), length=offset.length()
     let limit=length
     this.ray.set(target,offset.normalize());this.ray.far=length
-    const roadHit=this.ray.intersectObjects(this.world.roadMeshes,false)[0]
+    this.hits.length=0
+    const roadHit=this.ray.intersectObjects(this.world.roadMeshes,false,this.hits)[0]
     if (roadHit) limit=Math.min(limit,Math.max(0.8,roadHit.distance-0.27))
-    const q=new T.Quaternion(), inverse=new T.Quaternion()
-    const ray=new T.Ray(), bounds=new T.Box3(), result=new T.Vector3()
+    const inverse=this.rotation
+    const ray=this.obstacleRay, bounds=this.obstacleBox, result=this.hitPoint
     for (const p of this.collisionProps) {
       if (Math.abs(p.p.x-target.x)>length+p.size.x/2+3 || Math.abs(p.p.z-target.z)>length+p.size.z/2+3) continue
-      q.setFromAxisAngle(up,p.yaw);inverse.copy(q).invert()
+      inverse.setFromAxisAngle(up,-p.yaw)
       ray.origin.copy(target).sub(p.p).applyQuaternion(inverse)
       ray.direction.copy(offset).applyQuaternion(inverse)
       bounds.min.set(-p.size.x/2-0.18,-p.size.y/2-0.16,-p.size.z/2-0.18)
@@ -914,16 +925,17 @@ export class RaceView {
       const focus=b.carts.find(c=>c.id===this.playerId)??b.carts[0]
       this.cameraRoll=this.world.visit(b,focus.p,this.graphics==='low'||this.touchDevice,dt,this.touchDevice && this.graphics==='low')
     }
-    const velocities=coast?b.carts.map(c=>vector(c.v)):[]
+    const velocities=this.velocities
     b.carts.forEach((cart,i)=>{
       const model=this.vehicles.get(cart.id)
       if (!model) return
       this.positionCart(model,a.carts[i]??cart,cart,f,dt,cart.id===this.playerId)
-      if (coast) model.root.position.addScaledVector(velocities[i],coast)
+      if (coast) model.root.position.addScaledVector(velocities[i].copy(cart.v),coast)
       const shadow=this.shadows.get(cart.id)!
       this.shadowRay.ray.origin.copy(model.root.position)
       const drawShadow=cart.id===this.playerId || !(this.touchDevice && this.graphics==='low')
-      const ground=drawShadow && cart.grounded>0 ? this.shadowRay.intersectObjects(this.world.roadMeshes,false)[0] : undefined
+      this.hits.length=0
+      const ground=drawShadow && cart.grounded>0 ? this.shadowRay.intersectObjects(this.world.roadMeshes,false,this.hits)[0] : undefined
       shadow.visible=Boolean(ground)
       if (ground?.face) {
         shadow.quaternion.setFromUnitVectors(up,ground.face.normal)
@@ -940,14 +952,15 @@ export class RaceView {
       if (!mesh) return
       mesh.visible=!(b.tower && b.phase==='finished')
       const before=a.chains[index]?.points??chain.points
-      const points=chain.points.map((p,i)=>{
-        const point=vector(before[i]??p).lerp(p,f)
+      const points=this.links[index]
+      for(let i=0;i<chain.points.length;i++){
+        const p=chain.points[i]
+        const point=points[i].copy(before[i]??p).lerp(p,f)
         if (coast) {
           const u=i/(chain.points.length-1)
           point.addScaledVector(velocities[index],coast*(1-u)).addScaledVector(velocities[index+1],coast*u)
         }
-        return point
-      })
+      }
       updateChain(mesh,points,lerp(a.chains[index]?.tension??0,chain.tension,f))
     })
     this.world.devices({...b.device,platform:lerp(a.device.platform,b.device.platform,f)},b.time,this.graphics,self)

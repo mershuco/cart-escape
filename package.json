@@ -12,6 +12,7 @@
     "start": "node dist/server.mjs",
     "test": "node --import tsx --test tests/*.test.ts",
     "test:courses": "node --import tsx tests/courses.ts",
+    "test:convoy": "node --import tsx tests/towerTeamPilot.ts 4 --trace tests/cloud-webkit.json --latency 33 --isolated 01-02 01-03 01-04 01-05 03-03 05-01 10-10",
     "build:pages": "tsc --noEmit && vite build --mode pages --base=./ --outDir=dist-pages"
   },
   "dependencies": {

@@ -1,3 +1,4 @@
+import {visibilityBatches} from './visibility'
 import * as T from 'three'
 import { sections,slabs } from '../shared/endless'
 import { devices,poseAt } from '../shared/devices'
@@ -22,7 +23,7 @@ function panorama(){
     side:T.BackSide,depthWrite:false,
     uniforms:{upper:{value:new T.Color()},lower:{value:new T.Color()},space:{value:0}},
     vertexShader:`varying vec3 dir;
-    void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+    void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);gl_Position.z=gl_Position.w;}`,
     fragmentShader:`varying vec3 dir;
     uniform vec3 upper,lower;
     uniform float space;
@@ -33,16 +34,19 @@ function panorama(){
       vec3 c=mix(lower,upper,a);
       float glare=pow(max(0.,dot(n,normalize(vec3(.5,.16,.8)))),32.);
       c+=vec3(1.,.77,.45)*glare*.4*(1.-space);
+      if(space>0.){
       vec3 grid=floor(n*310.);
       float noise=fract(sin(dot(grid,vec3(78.17,132.8,453.3)))*4387.2);
       c+=space*(vec3(.18,.48,.84)*exp(-abs(y+.1)*32.)+a*step(.999,noise)*.9);
+      }
       gl_FragColor=vec4(c,1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`
   })
   const mesh=new T.Mesh(new T.SphereGeometry(120,40,20),mat)
-  mesh.renderOrder=-100
+  // Draw after opaque surfaces so depth testing skips hidden sky pixels.
+  mesh.renderOrder=10000
   return mesh
 }
 const lightweightMaterials=new WeakMap<T.MeshStandardMaterial,T.MeshLambertMaterial>()
@@ -71,15 +75,17 @@ function zone(index:number,lightweight:boolean){
   const s=sections[index],art=index<30?city:index<60?industry:sky
   const path=routeArt(s),decor=art.scenery(s)
   const group=path.root
+  const bars=group.children.filter(c=>c instanceof T.InstancedMesh).map(c=>visibilityBatches(c))
+  const scenery=visibilityBatches(decor)
   group.add(decor)
   const props=devices.filter(d=>d.section===index).map(d=>{
-    const mesh=d.kind==='stop'?industry.model(d):d.kind==='apron'?industry.model({...d,kind:'slab'}):art.model(d)
+    const mesh=d.kind==='boost'?sky.model(d):d.kind==='stop'?industry.model(d):d.kind==='apron'?industry.model({...d,kind:'slab'}):art.model(d)
     group.add(mesh)
     return {d,mesh}
   })
   if(lightweight)useLightweightMaterials(group)
   group.name=s.id
-  return {group,path,props,decor}
+  return {group,path,props,decor,bars,scenery}
 }
 function retire(group:T.Group){
   group.removeFromParent()
@@ -120,7 +126,18 @@ export function makeTowerWorld(){
   const far=new T.BufferGeometry()
   far.setAttribute('position',new T.Float32BufferAttribute(xyz,3))
   far.setAttribute('color',new T.Float32BufferAttribute(color,3))
-  scene.add(new T.Mesh(far,new T.MeshBasicMaterial({side:T.DoubleSide,vertexColors:true})))
+  const distant=new T.Mesh(far,new T.MeshBasicMaterial({side:T.DoubleSide,vertexColors:true}))
+  scene.add(distant)
+  const cullFar=visibilityBatches(distant,true)
+  const vp=new T.Matrix4()
+  scene.onBeforeRender=(renderer,_scene,camera)=>{
+    vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+    cullFar(vp,false)
+    for(const z of active.values())if(z.group.visible){
+      z.scenery(vp,renderer.shadowMap.enabled)
+      for(const bars of z.bars)bars(vp,renderer.shadowMap.enabled)
+    }
+  }
   let last=-1,roll=0
   let closest=track.samples[0]
   let location=new T.Vector3(Infinity,Infinity,Infinity)

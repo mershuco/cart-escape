@@ -2,7 +2,7 @@ import './style.css'
 import { chapterList, returnCoin, sectionId, sectionMenu, sectionOptions } from './journey'
 import { chapters, names } from '../shared/towerNames'
 import { endlessCourse } from '../shared/courses'
-import { COLORS, PHYSICS_HZ, magnitude, NEUTRAL, type ClientMessage, type Room, type ServerMessage, type Snapshot } from '../shared/model'
+import { COLORS, PHYSICS_HZ, magnitude, NEUTRAL, type Drive, type ClientMessage, type Room, type ServerMessage, type Snapshot } from '../shared/model'
 import { icon } from './icons'
 import { defaultMode, Input, type InputMode, type InputPreference } from './input'
 import { GameAudio } from './audio'
@@ -642,6 +642,17 @@ function update(now:number) {
     receive({type:'state',state})
     return
   }
+  onlineInput(performance.now(),drive)
+}
+
+// A slow paint should not hold up steering or the input heartbeat. Always
+// resample the controls, so losing focus never replays a held pedal.
+window.setInterval(()=>{
+  if (!practice && input && !document.hidden && latest?.phase==='racing' &&
+      performance.now()-previousFrame>32) onlineInput(performance.now(),input.read())
+},33)
+
+function onlineInput(now:number,drive:Drive) {
   const changed=Math.sign(drive.steer)!==Math.sign(sentDrive.steer) ||
     Math.sign(drive.lean)!==Math.sign(sentDrive.lean) ||
     Boolean(drive.push)!==Boolean(sentDrive.push) || Boolean(drive.brake)!==Boolean(sentDrive.brake)

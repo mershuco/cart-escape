@@ -115,7 +115,7 @@ export type Sample = { p: Vec; heading: number; width: number; d: number; t: num
 export type Terrain = { vertices: Float32Array; indices: Uint32Array; surface: Surface; zone: Zone }
 export type Prop = { kind: Obstacle['kind'] | 'rail' | 'ledge'; p: Vec; yaw: number; size: Vec; surface?: Surface }
 export type Gate = { p: Vec; heading: number; width: number; d: number; name: string }
-export type Track = { samples: Sample[]; terrains: Terrain[]; props: Prop[]; gates: Gate[]; start: Gate; finish: Gate; distance: number; platform?: { a: Vec; b: Vec; yaw: number; width: number; length: number } }
+export type Track = { sampleRanges?: {low:Vec;high:Vec;begin:number;end:number}[]; samples: Sample[]; terrains: Terrain[]; props: Prop[]; gates: Gate[]; start: Gate; finish: Gate; distance: number; platform?: { a: Vec; b: Vec; yaw: number; width: number; length: number } }
 const cache = new Map<string, Track>()
 
 function controlPoint(course: Course, idx: number): Vec {
@@ -254,12 +254,38 @@ export function buildTrack(course: Course): Track {
 }
 
 export function closestSample(track: Track, position: Vec): Sample {
-  let best = track.samples[0], distance = Infinity
-  for (const s of track.samples) {
-    const d=(s.p.x-position.x)**2+(s.p.z-position.z)**2+1.25*(s.p.y-position.y)**2
-    if (d<distance) { best=s;distance=d }
+  let bestIndex=0, distance = Infinity
+  const {sampleRanges:ranges,samples}=track
+  const {x,y,z}=position
+  // Exact lower bound in the same weighted metric. Preserve traversal
+  // order at shared endpoints, including samples on stacked decks.
+  const scan=(begin:number,end:number)=>{
+    for(let i=begin;i<end;i++){
+      const s=samples[i]
+      const d=(s.p.x-x)**2+(s.p.z-z)**2+1.25*(s.p.y-y)**2
+      if(d<distance||(d===distance&&i<bestIndex)){bestIndex=i;distance=d}
+    }
   }
-  return best
+  if(!ranges)scan(0,samples.length)
+  else {
+    let nearest=ranges[0],min=Infinity
+    for(const range of ranges){
+      const {low,high}=range
+      const d=Math.max(0,low.x-x,x-high.x)**2+Math.max(0,low.z-z,z-high.z)**2+
+        1.25*Math.max(0,low.y-y,y-high.y)**2
+      if(d<min){min=d;nearest=range}
+    }
+    // A sample in the nearest box supplies a conservative upper bound.
+    const p=samples[nearest.begin].p
+    distance=(p.x-x)**2+(p.z-z)**2+1.25*(p.y-y)**2
+    bestIndex=nearest.begin
+    for(const {low,high,begin,end} of ranges){
+      const bound=Math.max(0,low.x-x,x-high.x)**2+Math.max(0,low.z-z,z-high.z)**2+
+        1.25*Math.max(0,low.y-y,y-high.y)**2
+      if(bound<=distance)scan(begin,end)
+    }
+  }
+  return samples[bestIndex]
 }
 export function sampleAtDistance(track: Track, d: number): Sample {
   const samples=track.samples

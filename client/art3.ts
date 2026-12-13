@@ -378,7 +378,8 @@ function clockScene({s,m,at,edge,animated}:Rig) {
 
 export function model(d:Device):T.Object3D{
   const m=new Workshop()
-  if(d.section<70)clockwork(m,d)
+  if(d.kind==='boost')orbitalModel(m,d)
+  else if(d.section<70)clockwork(m,d)
   else if(d.section<80)mountain(m,d)
   else if(d.section<90)ruins(m,d)
   else orbitalModel(m,d)

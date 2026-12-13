@@ -27,6 +27,7 @@ export const sectionBases:number[]=[]
 let length=0
 const samples:Sample[]=[]
 const bounds=sections.map(s=>{
+  const begin=samples.length
   sectionBases.push(length)
   const low={x:Infinity,y:Infinity,z:Infinity},high={x:-Infinity,y:-Infinity,z:-Infinity}
   const count=Math.ceil(s.length/4)
@@ -37,7 +38,7 @@ const bounds=sections.map(s=>{
     samples.push({p,heading:p.yaw,d:length+d,width:s.width(d),segment:s.index,t,bank:p.roll,zone})
   }
   length+=s.length
-  return {low,high}
+  return {low,high,begin,end:samples.length}
 })
 export function distanceToSection(i:number,p:Vec){
   const {low,high}=bounds[i]
@@ -47,7 +48,7 @@ export function entry(i:number):Gate {
   const s=sections[i],p=s.at(10)
   return {p,heading:p.yaw,width:s.width(10),d:sectionBases[i]+10,name:names[i]}
 }
-export const towerTrack:Track={samples,terrains:[],props:[],distance:length,
+export const towerTrack:Track={samples,sampleRanges:bounds,terrains:[],props:[],distance:length,
   start:entry(0),gates:Array.from({length:9},(_,i)=>entry((i+1)*10)),
   finish:{...entry(99),p:parking[1],heading:parking[1].yaw,d:length}}
 export const groups=sections.map(s=>slabs.filter(k=>k.section===s.index))

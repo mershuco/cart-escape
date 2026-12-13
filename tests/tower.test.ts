@@ -202,3 +202,26 @@ test('2–4 chained carts can drive single file across the 05-09 beam',()=>{
     } finally {race.dispose()}
   }
 })
+
+test('falling icicle breaks against the cart before it can crush it through glass',()=>{
+  const ice=devices.find(d=>d.code==='08-06'&&d.kind==='icicle'&&d.i===0)!
+  const race=new Race(endlessCourse,['a'],1,ice.section)
+  try{
+    const cart=race.carts[0].body
+    const p=sections[ice.section].at(ice.d,0,.7)
+    cart.setTranslation(p,true)
+    race.phase='racing'
+    const brakes=new Map([['a',{...NEUTRAL,brake:1}]])
+    let broke=false
+    for(let tick=0;tick<117;tick++){
+      race.step(brakes)
+      const state=race.tower!.snapshot()
+      if(state.events?.[ice.id]!==undefined){
+        assert.equal(poseAt(ice,state).visible,false)
+        broke=true
+      }
+      assert.ok(cart.translation().y>p.y-.25)
+    }
+    assert.ok(broke)
+  }finally{race.dispose()}
+})

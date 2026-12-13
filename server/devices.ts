@@ -145,7 +145,7 @@ export class Machinery {
         case 'lift':{
           if(code==='10-07'&&e[code]===undefined)break
           const count=occupied.filter(p=>Math.abs(p.x)<d.w/2-.46&&Math.abs(p.z)<d.l/2-.85).length
-          const needed=k==='piston'?1:minimumLiftRiders(carts.length)
+          const needed=minimumLiftRiders(carts.length)
           const valid=count>=needed
           const {wait,duration}=liftTiming(d)
           const waiting=age<wait-1e-8
@@ -167,7 +167,8 @@ export class Machinery {
           if(d.under)break
           const coord=m==='swing'?'x':'z'
           const pressure=occupied.reduce((a,p)=>a+p[coord],0)/Math.max(1,occupied.length)
-          const limit=(k==='seesaw'?18:m==='rocker'?8:5)*rad
+          // Limit the loaded end of the hinged road to a wheel-climbable step.
+          const limit=m==='hinge'?Math.min(5*rad,Math.atan2(.16,d.l/2)):(k==='seesaw'?18:m==='rocker'?8:5)*rad
           const aim=clamp(pressure*(coord==='x'?-1:1)*.016,-limit,limit)
           entry.slow+=(aim-(e[id]??0))*dt*5
           entry.slow*=Math.exp(-dt*4)
@@ -199,13 +200,48 @@ export class Machinery {
             e[key]=(e[key]??(t*.50))+(dist<4.5?.28:.50)*dt
           }
           break
-        case 'chase':if(local.some(p=>p.z>=0))e[id]??=t;break
+        case 'fall':{
+          // A kinematic icicle must not keep driving a cart through the
+          // thin glass floor after contact. Break on impact, not on approach.
+          if(!now.active){delete e[id];break}
+          if(!now.visible)break
+          carts.forEach((cart,j)=>{
+            const p=local[j],top=positions[j].y+.72
+            if(Math.abs(p.x)>d.w/2+.6||Math.abs(p.z)>d.l/2+1||
+              top<now.y-d.h/2||positions[j].y>now.y+d.h/2)return
+            e[id]=t
+            const v=cart.linvel()
+            cart.applyImpulse(scale({x:-v.x*.17,y:-.65,z:-v.z*.17},cart.mass()),true)
+          })
+          break
+        }
+        case 'chase':if(local.every(p=>p.z>15))e[id]??=t;break
         case 'boost':
+          if(d.launchGap){
+            // The striped ramp acts as one spring. Firing the front cart
+            // alone would pull the rear carts into the take-off edge.
+            if(this.triggered.has(id)||!local.some(p=>Math.abs(p.z)<.65))break
+            const sin=Math.sin(now.yaw),cos=Math.cos(now.yaw)
+            const speeds=carts.map(cart=>cart.linvel().x*sin+cart.linvel().z*cos)
+            const forward=speeds.reduce((a,b)=>a+b,0)/speeds.length
+            if(forward<7.5||!local.every(p=>p.z>=-13.5&&p.z<=1&&Math.abs(p.x)<d.w/2&&
+              Math.abs(p.y+.035-.7+d.pose.y-sections[d.section].at(d.d+p.z).y)<.75))break
+            this.triggered.add(id)
+            const speed=clamp(19,forward,forward+8)
+            const flight=(d.launchGap+8-Math.min(...local.map(p=>p.z)))/speed
+            for(const body of [...carts,...links]){
+              const v=body.linvel()
+              const thrust=clamp(speed-v.x*sin-v.z*cos,-2,9)
+              const kick=clamp(4.905*flight-v.y,0,13)
+              body.applyImpulse(scale({x:thrust*sin,y:kick,z:thrust*cos},body.mass()),true)
+            }
+            break
+          }
           carts.forEach((cart,j)=>{
             const p=local[j],key=id+'-'+j
             if(Math.abs(p.z)>.69||Math.abs(p.x)>d.w/2 || Math.abs(p.y-.7)>.55||this.triggered.has(key))return
             this.triggered.add(key)
-            const delta=clamp(30-magnitude(cart.linvel()),0,3.8)
+            const delta=clamp((code==='10-09'?13:30)-magnitude(cart.linvel()),0,3.8)
             cart.applyImpulse(scale({x:Math.sin(now.yaw),y:0,z:Math.cos(now.yaw)},cart.mass()*delta),true)
           })
           break

@@ -1,6 +1,6 @@
 // Both ends evaluate poses from the server's clock, not local frame counts.
 import type { Device, Pose, Section, TowerState } from './tower'
-import { sections, decks } from './endless'
+import { sections, decks, jumps } from './endless'
 import { orientation } from './towerTrack'
 import { clamp, rotate, type Vec } from './model'
 
@@ -46,6 +46,16 @@ function buildSection(s:Section) {
   }
   const row=(n:number,fn:(i:number,side:number,d:number)=>void,first=30,end=L-15)=>{
     for(let i=0;i<n;i++) fn(i,i%2===0?1:-1,first+(end-first)*(i+0.5)/n)
+  }
+  // Keep a run-up for each cart, including the one towing the whole chain.
+  for(const jump of jumps.filter(j=>j.id===id&&j.gap>=17&&id!=='06-10')){
+    if(jump.gap>=23){
+      for(let i=0;i<7;i++)prop('boost',jump.launch-1-i*2,0,.035,12,.06,1.35,
+        i===0?'boost':'',{i,sensor:true,launchGap:jump.gap})
+      continue
+    }
+    const pads=2
+    for(let i=0;i<pads;i++)prop('boost',jump.launch-14-i*9,0,.03,12,.06,1,'boost',{i,sensor:true})
   }
   const list=decks[id]??[]
   list.forEach(({from,to,width,rise},i)=>{
@@ -173,7 +183,7 @@ function buildSection(s:Section) {
       row(2,(i,side)=>prop('post',33,side*3,3,1.4,6,1.4,'',{shape:'disc',i}))
       break
     case '08-04':
-      row(6,(i)=>prop('snowball',L-12,(i%3-1)*3.8,1.55,3.1,3.1,3.1,'roll',{shape:'ball',travel:L-41,period:13,offset:(i%3)*4.33+(i>=3?6.5:.65),i}))
+      row(6,(i)=>prop('snowball',L-12,(i%3-1)*3.25,1.55,3.1,3.1,3.1,'roll',{shape:'ball',travel:L-41,period:13,offset:(i%3)*4.33+(i>=3?6.5:.65),i}))
       break
     case '08-05': case '08-08':field('wind',L*.55,0,16,L*.64);break
     case '08-06':row(12,(i,side,d)=>prop('icicle',d,side*(i%3)*1.5,4,1.1,2.8,1.1,'fall',{i}));break
@@ -190,7 +200,7 @@ function buildSection(s:Section) {
     case '10-03':row(6,(i,side,d)=>prop('bulkhead',d,0,2,6,4,.4,'door',{i}));break
     case '10-06':field('turn',L*.5,0,28,L,25);break
     case '10-07':row(4,(i)=>prop('plate',26,(i-1.5)*2.6,.03,2,.06,4,'pressure',{i,need:4}));break
-    case '10-09':row(5,(i,_,d)=>prop('boost',d,0,.03,12,.06,1,'boost',{i,sensor:true}),35,165);break
+    case '10-09':row(5,(i,_,d)=>prop('boost',d,0,.03,12,.06,1,'boost',{i,sensor:true}),110,170);break
   }
 }
 sections.forEach(buildSection)
@@ -198,7 +208,7 @@ sections.forEach(buildSection)
 export const OBSTACLE_TEMPO=1.55
 export const minimumLiftRiders=(count:number)=>Math.ceil(count/2)
 export function liftTiming(d:Device) {
-  const wait=d.kind==='piston'?0.8:d.kind==='spring'?2:5
+  const wait=d.kind==='piston'?2.4:d.kind==='spring'?2:5
   return {wait,duration:d.kind==='spring'?3:Math.max(1.2,d.rise*.30)}
 }
 export function poseAt(d:Device,state:TowerState):DisplayPose {
@@ -252,7 +262,7 @@ export function poseAt(d:Device,state:TowerState):DisplayPose {
       const chase=d.motion==='chase'
       const a=chase?age:cycle(d.period)
       const lead=.6
-      const seconds=chase?d.travel/12.5:d.period-1.55
+      const seconds=chase?d.travel/6.2:d.period-1.55
       const f=clamp((a-lead)/seconds,0,1)
       pose.visible=a>=0 && a<seconds+lead
       pose.alarm=a>=0 && a<lead;pose.active=a>=lead && pose.visible
@@ -324,7 +334,7 @@ export function poseAt(d:Device,state:TowerState):DisplayPose {
       break
     }
     case 'disc':
-      pose.yaw+=k==='cross'?(events[d.id]??t*OBSTACLE_TEMPO*tau/12):k==='temple'?(events[d.id]??side*t*.19):k==='sorter'&&i===2?.7*swing(10):side*t*.19
+      pose.yaw+=k==='cross'?(events[d.id]??t*OBSTACLE_TEMPO*tau/12):k==='temple'?(events[d.id]??side*t*.19):k==='sorter'&&i===2?.32*swing(10):side*t*.19
       break
     case 'spin':pose.yaw+=d.period?cycle(d.period)*tau/d.period:t*.075*OBSTACLE_TEMPO;break
     case 'slide':
@@ -380,7 +390,7 @@ export function poseAt(d:Device,state:TowerState):DisplayPose {
       const a=cycle(8)
       pose.alarm=a>.6&&a<1.75;pose.active=a>=1.75&&a<3.2
       pose.y-=Math.min(2.62,4.9*Math.max(0,a-1.75)**2)
-      pose.visible=a<3.2
+      pose.visible=a<3.2&&!(age>=0&&age<1&&pose.active)
       break
     }
     case 'unlock':

@@ -61,7 +61,9 @@ export class Race {
     this.world = new RAPIER.World({x:0,y:-9.81,z:0})
     this.world.timestep = DT
     this.world.numSolverIterations = 12
-    this.world.maxCcdSubsteps = 3
+    // Keep CCD on, but solve the rope on a uniform timestep. Very short
+    // impact substeps can turn slack take-up into a reverse launch.
+    this.world.maxCcdSubsteps = course.id==='endless' && ids.length>1 ? 1 : 3
     if(course.id==='endless'){
       const start=ids.length===1?clamp(Math.floor(practice)||0,0,99):0
       this.tower=new TowerRace(this.world,this.ground,ids.length,start)

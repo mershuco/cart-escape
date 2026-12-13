@@ -113,6 +113,7 @@ export class TabletProbe {
       simulationSeconds:Number(this.elapsedGameTime.toFixed(1)),
       fps:Number(fps.toFixed(1)),
       frameP95Ms:Number(percentile(this.intervals,.95).toFixed(1)),
+      frameMs:this.intervals.map(ms=>Math.max(0.1,Math.round(ms*10)/10)),
       framesOver50Ms:this.intervals.filter(value=>value>50).length,
       seenSnapshotsHz:this.local?undefined:Number((this.snapshotCount/sec).toFixed(1)),
       maxDrawCalls:Math.max(...this.draws),
