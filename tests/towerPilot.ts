@@ -1,6 +1,6 @@
 import {Race,initPhysics} from '../server/physics'
 import {sections,decks,jumps} from '../shared/endless'
-import {devices,poseAt,liftTiming} from '../shared/devices'
+import {devices,poseAt} from '../shared/devices'
 import {endlessCourse} from '../shared/courses'
 import {NEUTRAL,clamp,dot,sub,magnitude,rotate} from '../shared/model'
 await initPhysics()
@@ -43,9 +43,13 @@ for(const s of sections.filter(s=>!targets.length||targets.includes(s.id))){
   const turn=s.at(i+7).yaw-s.at(i).yaw
   if(Math.abs(turn)>.35)targetSpeed=Math.min(targetSpeed,4.6)
   if(s.id==='01-04')offset=2.55
-  if(s.id==='02-07')offset=4.6
+  if(s.id==='02-07')offset=5
   if(s.id==='08-04'&&i>18)offset=6
-  if(s.id==='07-03'&&i>18)offset=3.6
+  if(s.id==='07-03'||s.id==='07-09'){
+    const hazard=local.find(d=>(d.kind==='pendulum'||d.kind==='second')&&d.d>=station-5)
+    if(hazard)offset=-hazard.side*(s.id==='07-03'?4.55:3.2)
+    targetSpeed=5.4
+  }
   if(s.id==='07-02'&&i>115)targetSpeed=4.0
   if(s.id==='04-06'&&i>23&&i<s.length-17)offset=1.6
   if(s.id==='03-01'&&i<106)offset=-1.5
@@ -75,7 +79,7 @@ for(const s of sections.filter(s=>!targets.length||targets.includes(s.id))){
  }
  if(done)passed++
  else stalled.push(s.id)
- console.log(s.id,done?'PASS':'STALLED',high+'/'+Math.round(s.length),c.body.translation(),race.tower?.snapshot().warning)
+ console.log(s.id,done?'PASS':'STALLED',high+'/'+Math.round(s.length),c.body.translation())
  if(!continuous)race.dispose()
  else if(!done)break
 }

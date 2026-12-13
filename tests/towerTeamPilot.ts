@@ -65,7 +65,7 @@ try {
         const jump=local.jumps.find(j=>d>=j.launch-(j.gap>=23?135:65)&&d<j.launch+j.gap)
         if(jump&&curvature<.18)desiredSpeed=jump.gap>12?22:13
         if(s.id==='01-04')lane=2.55
-        if(s.id==='02-07')lane=4.6
+        if(s.id==='02-07')lane=5
         if(s.id==='03-01'&&d<106)lane=-1.5
         if(s.id==='04-06'&&d>23&&d<s.length-17)lane=1.6
         if(s.id==='05-07'){
@@ -73,7 +73,11 @@ try {
           desiredSpeed=4.1
         }
         if(s.id==='07-02'&&d>115)desiredSpeed=4.1
-        if(s.id==='07-03'&&d>18)lane=3.6
+        if(s.id==='07-03'||s.id==='07-09'){
+          const hazard=local.devices.find(item=>(item.kind==='pendulum'||item.kind==='second')&&item.d>=d-5)
+          if(hazard)lane=-hazard.side*(s.id==='07-03'?4.55:3.2)
+          desiredSpeed=5.4
+        }
         if(s.id==='08-04'&&d>18)lane=6
         if(s.index===0) {
           lane=((count-1)/2-i)*2.05*clamp((28-d)/11,0,1)
@@ -125,7 +129,7 @@ try {
       players:count,section:s.id,complete,checkpoints:state.checkpoint,time:state.time,
       resets:state.resets,phase:state.phase,parked:state.finish,
       stations:samples,furthestRear:Number(peak.toFixed(1)),
-      warning:state.tower?.warning,positions:complete?undefined:state.carts.map(c=>c.p)
+      positions:complete?undefined:state.carts.map(c=>c.p)
     }))
     if(!complete)break
   }

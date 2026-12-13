@@ -1,7 +1,7 @@
 import { sections } from '../shared/endless'
 const rad=Math.PI/180
 import R from '@dimforge/rapier3d-compat'
-import { devices, poseAt, relative, liftTiming } from '../shared/devices'
+import { devices, poseAt, relative, liftTiming, minimumLiftRiders, OBSTACLE_TEMPO } from '../shared/devices'
 import type { Device, Pose, TowerState } from '../shared/tower'
 import type { Surface } from '../shared/courses'
 import { clamp, magnitude, scale, sub, type Quat, type Vec } from '../shared/model'
@@ -34,10 +34,9 @@ export class Machinery {
   private time=0
   private events:Record<string,number>={}
   private loose:Record<string,Pose>={}
-  private warning=''
+  private liftCountdown?:number
   private triggered=new Set<string>()
   private active:Entry[]=[]
-  private score=Infinity
   private tick=0
 
   constructor(private world:R.World,private ground:Ground,private players:number){
@@ -73,11 +72,8 @@ export class Machinery {
       if(d.motion)this.entries.push({d,body,slow:0})
     }
   }
-  private notify(message:string,dist:number){
-    if(dist<this.score){this.score=dist;this.warning=message}
-  }
   reset(){
-    this.time=this.tick=0;this.events={};this.loose={};this.warning='';this.triggered.clear()
+    this.time=this.tick=0;this.events={};this.loose={};this.liftCountdown=undefined;this.active=[];this.triggered.clear()
     for(const entry of this.entries) {
       const {d,body}=entry
       entry.prev=undefined;entry.slow=0
@@ -89,12 +85,12 @@ export class Machinery {
     }
   }
   snapshot():TowerState {
-    return {time:this.time,players:this.players,events:{...this.events},loose:{...this.loose},section:0,parked:0,warning:this.warning}
+    return {time:this.time,players:this.players,events:{...this.events},loose:{...this.loose},section:0,parked:0,liftCountdown:this.liftCountdown}
   }
   step(carts:R.RigidBody[],links:R.RigidBody[],dt:number){
     this.time+=dt
     const t=this.time,e=this.events
-    this.score=Infinity;this.warning=''
+    this.liftCountdown=undefined
     const positions=carts.map(body=>body.translation())
     if(this.tick++%6===0) {
       this.active=this.entries.filter(({d})=>positions.some(p=>isNear(d.pose,p,Math.max(60,d.l+23,(d.travel??0)+12))))
@@ -119,7 +115,7 @@ export class Machinery {
         case 'door':
           if(k==='shutter')set( local.every(p=>p.z>3) && links.every(link=>relative(link.translation(),d.pose).z>1))
           if(k==='platformDoor' && dist<24)e[id]??=t
-          if(k==='bulkhead')set(near)
+          if(k==='bulkhead')set(near&&(now.active||age>=0))
           break
         case 'break':if(dist<20)e[id]??=t;break
         case 'barrier': {
@@ -128,19 +124,19 @@ export class Machinery {
           break
         }
         case 'press':case 'push':
-          if(k==='wall'||k==='press')set(near)
+          if(k==='wall'||k==='press')set(near&&(!now.active||age>=0))
           break
         case 'disc':
           if(k==='cross'){
-            const rate=dist<d.w*.67?.12:Math.PI/6
-            e[id]=(e[id]??t*Math.PI/6)+rate*dt
+            const rate=dist<d.w*.67?.18:Math.PI/6*OBSTACLE_TEMPO
+            e[id]=(e[id]??t*Math.PI/6*OBSTACLE_TEMPO)+rate*dt
           }
           if(k==='temple'){
-            const yaw=e[id]??d.side*t*.14
+            const yaw=e[id]??d.side*t*.19
             const turn=Math.PI/3
             const landing=Math.round(yaw/turn)*turn
             // A gateway aligns and holds while the team crosses between its columns.
-            e[id]=yaw+(dist<d.w/2+22?clamp(landing-yaw,-.42*dt,.42*dt):d.side*.14*dt)
+            e[id]=yaw+(dist<d.w/2+22?clamp(landing-yaw,-.42*dt,.42*dt):d.side*.19*dt)
           }
           break
         case 'drawbridge':set(near&&(Math.abs(now.pitch-d.pose.pitch)<.08||age>=0));break
@@ -149,10 +145,15 @@ export class Machinery {
         case 'lift':{
           if(code==='10-07'&&e[code]===undefined)break
           const count=occupied.filter(p=>Math.abs(p.x)<d.w/2-.46&&Math.abs(p.z)<d.l/2-.85).length
-          const valid=k==='piston'?count>0:count===carts.length
-          const {wait,duration}=liftTiming(d,this.players)
-          if(age<wait)set(valid)
-          if(dist<d.l/2+15)this.notify(now.active?'하차 · 다음 발판으로':age<0?'전원 탑승 후 제동':age<wait?'출발 '+Math.ceil(wait-age)+'초 · 제동 유지':'상승 중 · 제동 유지',dist)
+          const needed=k==='piston'?1:minimumLiftRiders(carts.length)
+          const valid=count>=needed
+          const {wait,duration}=liftTiming(d)
+          const waiting=age<wait-1e-8
+          if(waiting)set(valid)
+          if(dist<d.l/2+7&&valid&&waiting&&k!=='piston'){
+            const left=Math.ceil(wait-Math.max(0,age)-1e-8)
+            this.liftCountdown=Math.min(this.liftCountdown??left,left)
+          }
           if(age>wait+duration+10&&local.every(p=>Math.abs(p.y)<2 && p.z< -d.l/2-1))delete e[id]
           break
         }
@@ -161,7 +162,6 @@ export class Machinery {
           if(occupied.length)e[id]??=t
           if(k==='ice'&&occupied.length>1)e[id]-=dt*(occupied.length-1)*.55
           if(age>2+this.players+8 && !near)delete e[id]
-          if(now.alarm&&now.visible)this.notify('붕괴 임박 · 계속 이동',dist)
           break
         case 'rocker':case 'hinge':case 'swing':{
           if(d.under)break
@@ -190,14 +190,13 @@ export class Machinery {
               e[group]??=t
               if(t-e[group]>=(code==='10-07'?3:0))e[code]=t
             }else delete e[group]
-            this.notify('압력판 '+plates.length+' / '+need+(e[group]!==undefined?' · '+Math.ceil(3-(t-e[group]))+'초 유지':''),dist)
           }
           break
         }
         case 'revolving':
           if(d.i===0){
             const key=code+'-angle'
-            e[key]=(e[key]??(t*.35))+(dist<4.5?.18:.35)*dt
+            e[key]=(e[key]??(t*.50))+(dist<4.5?.28:.50)*dt
           }
           break
         case 'chase':if(local.some(p=>p.z>=0))e[id]??=t;break
@@ -216,7 +215,6 @@ export class Machinery {
       }
       if(!body)continue
       const next=poseAt(d,state)
-      if(next.alarm&&dist<23)this.notify(k==='bell'?'종소리 예고 · 제동':k==='transfer'?'열차 분기 임박':k==='fan'?'횡풍 예고':k==='icicle'?'낙하 주의':'작동 예고 · 거리 확보',dist+3)
       if(body.isEnabled()!==next.visible)setEnabled(body,next.visible)
       if(!next.visible){entry.prev=undefined;continue}
       if(!entry.prev||magnitude(sub(next,entry.prev))>1.3){
@@ -232,8 +230,7 @@ export class Machinery {
     const elapsed=t-(this.events[d.id]??Infinity)
     if(d.kind==='turn'&&local.every(q=>Math.abs(q.z)<d.l/2&&Math.abs(q.x)<d.w/2))this.events[d.id]??=t
     const low=d.kind==='gravity',roll=d.kind==='turn',bell=d.kind==='bell',updraft=d.kind==='updraft'
-    const pulse=t%7
-    if((d.kind==='wind'||d.kind==='fan')&&pulse>5.5&&dist<35)this.notify('횡풍 예고 · 중심 유지',dist)
+    const pulse=t*OBSTACLE_TEMPO%7
     for(const body of low||roll||updraft?[...carts,...links]:carts){
       const p=body.translation(),q=relative(p,d.pose)
       let x=0,y=0,z=0
@@ -251,19 +248,19 @@ export class Machinery {
         const source=d.source as Device
         const start=this.events[source.id]
         if(start===undefined||Math.abs(q.x)>=d.w/2||Math.abs(q.z)>=d.l/2||Math.abs(q.y)>d.h/2)continue
-        const {wait,duration}=liftTiming(source,this.players)
+        const {wait,duration}=liftTiming(source)
         const age=t-start-wait
         if(age<0||age>duration)continue
         const blend=Math.sin(Math.PI*age/duration)**2
         y=clamp(3-body.linvel().y,0,3.7)*blend
       } else if(bell) {
-        if(elapsed<2||elapsed>8||Math.abs(q.z)>21||Math.abs(Math.abs(q.x)-3)<1.25&&q.z< -5)continue
-        z=-8*Math.max(0,1-(elapsed%2)/.45)
+        if(elapsed<.75||elapsed>6.75||Math.abs(q.z)>21||Math.abs(Math.abs(q.x)-3)<1.25&&q.z< -5)continue
+        z=-8*Math.max(0,1-((elapsed-.75)%2)/.45)
       } else {
         const reach=d.kind==='wind'?d.l/2:10.5
         const strength=clamp((reach-Math.abs(q.z))/3,0,1)*clamp(Math.min(pulse,4-pulse)*2,0,1)
         if(Math.abs(q.x)>17||Math.abs(q.y)>8||!strength)continue
-        x=d.kind==='fan'?-d.side*3.1*strength:Math.floor(t/7)%2?1.2*strength:-1.2*strength
+        x=d.kind==='fan'?-d.side*3.1*strength:Math.floor(t*OBSTACLE_TEMPO/7)%2?1.2*strength:-1.2*strength
       }
       if(!x&&!y&&!z)continue
       const a=d.pose.yaw

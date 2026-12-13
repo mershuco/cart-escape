@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {before,test} from 'node:test'
 import {Race,initPhysics} from '../server/physics'
 import {endlessCourse,COURSES} from '../shared/courses'
-import {devices,liftTiming,poseAt} from '../shared/devices'
+import {devices,liftTiming,minimumLiftRiders,poseAt} from '../shared/devices'
 import {sections,parking,jumps,lowerLandings,slabs} from '../shared/endless'
 import {entry} from '../shared/towerTrack'
 import {add,CART_REAR_HOOK,clamp,dot,magnitude,mix,NEUTRAL,rotate,sub} from '../shared/model'
@@ -20,12 +20,16 @@ test('all 100 sections share consecutive endpoints and leave room for a four-car
   assert.equal(parking.length,4)
 })
 
-test('a cart in 01-07 lands on the catch deck without triggering a reset',()=>{
-  const race=new Race(endlessCourse,['a'],1,6)
+test('easy catch decks are removed and a difficult catch deck still supports a cart',()=>{
+  assert.equal(lowerLandings['01-07'].length,0)
+  assert.equal(lowerLandings['02-04'].length,0)
+  assert.ok(lowerLandings['05-07'].length>0)
+  const section=sections.find(s=>s.id==='05-10')!
+  const race=new Race(endlessCourse,['a'],1,section.index)
   try {
     race.phase='racing'
     const body=race.carts[0].body
-    const landing=lowerLandings['01-07'][0]
+    const landing=lowerLandings[section.id][0]
     body.setTranslation({x:landing.x+Math.cos(landing.yaw)*5,y:landing.y+2.6,z:landing.z-Math.sin(landing.yaw)*5},true)
     for(let i=0;i<110;i++)race.step(new Map())
     assert.equal(race.resets,0)
@@ -90,7 +94,7 @@ test('every cart must reach the chapter checkpoint and park in its own bay',()=>
 test('a lift stop follows the deck and clears the exit after docking',()=>{
   const stop=devices.find(d=>d.kind==='stop'&&d.code==='04-03')!
   const lift=stop.parentDeck
-  const {wait,duration}=liftTiming(lift,4)
+  const {wait,duration}=liftTiming(lift)
   const state={time:20,section:32,parked:0,players:4,events:{[lift.id]:20}}
   assert.equal(poseAt(stop,state).visible,true)
   state.time+=wait+duration+1
@@ -98,7 +102,7 @@ test('a lift stop follows the deck and clears the exit after docking',()=>{
   assert.equal(poseAt(lift,state).y-lift.pose.y,lift.rise)
 })
 
-test('the 04-03 lift carries four chained carts and waits for the last rider',()=>{
+test('the 04-03 lift waits for two of four riders and carries four chained carts',()=>{
   const race=new Race(endlessCourse,['a','b','c','d'],1)
   const device=devices.find(d=>d.code==='04-03'&&d.motion==='lift')!
   const section=sections[device.section]
@@ -116,14 +120,37 @@ test('the 04-03 lift carries four chained carts and waits for the last rider',()
   const brakes=new Map(race.playerIds.map(id=>[id,{...NEUTRAL,brake:1}]))
   const bodies=race.carts.map(c=>c.body)
   const links=race.chains.flatMap(c=>c.bodies)
-  const mounted=bodies[3].translation()
+  assert.deepEqual([1,2,3,4].map(minimumLiftRiders),[1,1,2,2])
+  const mounted=bodies.map(body=>body.translation())
+  const dockStart=device.d-device.l/2-3
+  const offDeck=(index:number)=>section.at(dockStart,10+index*2,0.7)
+  const tick=()=>race.tower!.machinery.step(bodies,links,1/60)
   try {
-    bodies[3].setTranslation(section.at(device.d,9,0.7-device.rise*.5),true)
-    for(let i=0;i<120;i++)race.tower!.machinery.step(bodies,links,1/60)
+    for(let i=1;i<4;i++)bodies[i].setTranslation(offDeck(i),true)
+    for(let i=0;i<120;i++)tick()
     assert.equal(race.tower!.snapshot().events[device.id],undefined)
-    bodies[3].setTranslation(mounted,true)
+    bodies[1].setTranslation(mounted[1],true)
+    tick()
+    const start=race.tower!.snapshot()
+    assert.equal(start.events[device.id],start.time)
+    assert.equal(start.liftCountdown,5)
+    const {wait,duration}=liftTiming(device)
+    assert.equal(wait,5)
+    for(let i=0;i<60*4;i++)tick()
+    assert.equal(poseAt(device,race.tower!.snapshot()).y,device.pose.y)
+    assert.equal(race.tower!.snapshot().liftCountdown,1)
+    bodies[1].setTranslation(offDeck(1),true)
+    tick()
+    assert.equal(race.tower!.snapshot().liftCountdown,undefined)
+    assert.equal(race.tower!.snapshot().events[device.id],undefined)
+    bodies[1].setTranslation(mounted[1],true)
+    tick()
+    assert.equal(race.tower!.snapshot().liftCountdown,5)
+    for(let i=0;i<330;i++)tick()
+    assert.ok(poseAt(device,race.tower!.snapshot()).y>device.pose.y)
+    race.tower!.machinery.reset()
+    for(let i=0;i<4;i++)bodies[i].setTranslation(mounted[i],true)
     race.phase='racing'
-    const {wait,duration}=liftTiming(device,4)
     for(let i=0;i<Math.ceil((wait+duration+1)*60);i++)race.step(brakes)
     assert.equal(poseAt(device,race.tower!.snapshot()).active,true)
     for(const cart of race.carts){

@@ -62,6 +62,10 @@ const palettes=[
 ]
 export const slabs:Slab[]=[]
 export const sections:Section[]=[]
+// Keep recovery decks at long jumps, narrow exposed routes and the pressure switch.
+const recoverySections=new Set([
+  '02-09','03-04','03-10','04-02','05-07','05-10','06-10','08-09','08-10','09-07','09-10','10-09',
+])
 export const lowerLandings:Record<string,Pose[]>={}
 export const jumps:{id:string;launch:number;gap:number;angle:number;landing:number}[]=[]
 export const parking:Pose[]=[]
@@ -200,6 +204,7 @@ class Route implements Section {
   }
   // Auxiliary ribbons may lie on either side of the route or below it.
   path(path:[number,number,number,number][],kind='bridge',surface:Surface='dry',rails=0) {
+    if(kind==='lower'&&!recoverySections.has(this.id))return
     for(let i=1;i<path.length;i++) {
       const [d,x,h,w]=path[i-1],[dd,xx,hh,ww]=path[i]
       const a=this.at(d,x,h),b=this.at(dd,xx,hh)

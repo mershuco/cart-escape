@@ -69,9 +69,9 @@ test('2–4 players share fixed slots, chain snapshots, reset votes and reconnec
       assert.match((await rejected.get('error')).message,/4명/)
     }
     host.send({type:'course',course:'market'})
-    await host.get('room',m=>m.room.course==='market')
+    assert.match((await host.get('error')).message,/끝없는 장바구니/)
     host.send({type:'reorder',player:members.at(-1)!.id,by:-1})
-    const ordered=await host.get('room',m=>m.room.players.at(-2)?.id===members.at(-1)!.id&&m.room.course==='market')
+    const ordered=await host.get('room',m=>m.room.players.at(-2)?.id===members.at(-1)!.id&&m.room.course==='endless')
     host.send({type:'start'})
     assert.match((await host.get('error')).message,/준비/)
     clients.forEach(client=>client.send({type:'ready'}))

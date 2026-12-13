@@ -97,8 +97,14 @@ function buildSection(s:Section) {
         for(const side of [-1,1])prop('checkout',31+side*2,x+side*2.55,.65,1.1,1.3,2.4,'',{i})
       }
       break
-    case '01-05':prop('forklift',L*.56,0,1.46,3.7,2.9,1.7,'crossing');break
-    case '01-08':prop('emptyCart',L-10,2,.68,1.2,1.35,2,'roll',{travel:Math.min(58,L-38),period:11});break
+    case '01-05':
+      row(3,(i,side,d)=>prop('forklift',d,side*.7,1.46,3.7,2.9,1.7,'crossing',{i,offset:i*4.2+2.5}),29,L-15)
+      break
+    case '01-08':
+      for(const [i,x] of [-3.4,-1.9,2,3.5].entries()){
+        prop('emptyCart',L-12,x,.68,1.2,1.35,2,'roll',{i,travel:Math.min(58,L-38),period:11,offset:i*2.75+.8})
+      }
+      break
     case '01-10':prop('shutter',L-15,0,1.5,10,3,.4,'door');break
     case '02-01':
       for(let i=-1;i<=1;i++){
@@ -113,27 +119,28 @@ function buildSection(s:Section) {
       },27,L-6)
       break
     case '02-07':
-      for(let i=0;i<3;i++)prop('tire',L-10,(i-1)*3,1,1,2,2,'roll',{i,shape:'wheel',travel:Math.min(75,L-35),period:12,offset:i*4})
+      for(let i=0;i<6;i++)prop('tire',L-10,(i%3-1)*2.85,1,1,2,2,'roll',{i,shape:'wheel',travel:Math.min(75,L-35),period:12,offset:i*4+(i>=3?6:.8)})
       break
     case '03-01':
-      for(let i=0;i<6;i++)if(i!==2)prop('oncoming',L-10,(i-2.5)*3,.8,2,1.6,4,'roll',{i,travel:L-36,period:10,offset:i*2.3})
+      for(let i=0;i<10;i++)if(i%5!==2)prop('oncoming',L-10,(i%5-2)*3.65,.8,2,1.6,4,'roll',{i,travel:L-36,period:10,offset:(i%5)*2.1+Math.floor(i/5)*5+.7})
       break
     case '03-07':
-      row(4,(i,side,d)=>prop('fan',d,side*(s.width(d)*.5+1),2,4,4,.5,'fan',{i}))
+      row(6,(i,side,d)=>prop('fan',d,side*(s.width(d)*.5+1),2,4,4,.5,'fan',{i}))
       break
     case '03-09':
-      for(let i=0;i<2;i++)prop('reel',L-10,3*(i?1:-1),2,3,4,4,'roll',{shape:'wheel',travel:L-42,period:10,offset:i*5})
+      for(let i=0;i<4;i++)prop('reel',L-10,3.8*(i%2?1:-1),2,3,4,4,'roll',{i,shape:'wheel',travel:L-42,period:10,offset:i*2.5+.65})
       break
     case '03-10':prop('glass',L-22,0,3,12,6,.24,'break');break
     case '04-01':
       row(8,(i,side,d)=>prop('package',d,side*(1.75+(i%2)*2.5),.66,1.35,1.2,1.25,'loose',{i}))
       break
     case '04-02':
-      row(8,(i,side,d)=>prop('pusher',d,side*(s.width(d)/2+2),.8,4,1.5,1.5,'push',{i}))
+      row(12,(i,side,d)=>prop('pusher',d,side*(s.width(d)/2+2),.8,4,1.5,1.5,'push',{i}))
       row(Math.max(1,Math.floor((L-40)/10)),(i,side,d)=>prop('limbo',d,side*2,-.19,3,.46,.46,'limbo',{shape:'wheel',i}))
       break
     case '04-07':
       prop('wrapper',32,3,.9,6,.58,.64,'spin',{period:8})
+      prop('wrapper',63,-3,.9,6,.58,.64,'spin',{period:7,offset:2.3})
       prop('press',44,0,3.2,4,1.5,2,'press')
       prop('package',52,-2,.65,1.35,1.2,1.25,'loose')
       row(2,(i,side)=>prop('wall',L-16,side*(s.width(L-16)/2+1),1.75,2,3.5,6,'push',{i,offset:0}))
@@ -146,7 +153,8 @@ function buildSection(s:Section) {
       break
     case '06-03':
       row(6,(i,side,d)=>prop('signal',d,side*4,1.02,3,2,1,'push',{i}))
-      prop('hammer',L-13,3,.72,6,1,1,'spin',{period:6})
+      prop('hammer',L-13,3.8,.72,5.5,1,1,'spin',{period:6})
+      prop('hammer',L-34,-3.8,.72,5.5,1,1,'spin',{period:6,offset:3})
       break
     case '06-04':
       row(2,(i,side)=>prop('train',42,side*6,-1.6,4,3,24,'train',{i}))
@@ -155,18 +163,20 @@ function buildSection(s:Section) {
       prop('express',26,2,1.55,4,3,16,'roll',{travel:Math.max(L-42,24),dir:1,period:13})
       break
     case '07-01':row(3,(i)=>prop('revolving',38,0,1.75,4.3,3.5,.25,'revolving',{i}));break
-    case '07-03':row(3,(i,side,d)=>prop('pendulum',d,0,1.1,2.2,2.2,2.2,'pendulum',{shape:'ball',i}));break
+    case '07-03':row(5,(i,side,d)=>prop('pendulum',d,side*1.45,1.1,2.2,2.2,2.2,'pendulum',{shape:'ball',i}));break
     case '07-07':prop('drum',L*.53,0,8,16,16,12,'drum',{shell:true});break
-    case '07-09':prop('second',L*.54,0,.82,12,.6,.36,'spin',{period:8});break
+    case '07-09':
+      row(3,(i,side,d)=>prop('second',d,side*2.6,.82,8.4,.6,.36,'spin',{i,period:8,offset:i*2.6}))
+      break
     case '07-10':
       prop('bell',38,0,6,6,6,6,'bell')
       row(2,(i,side)=>prop('post',33,side*3,3,1.4,6,1.4,'',{shape:'disc',i}))
       break
     case '08-04':
-      row(3,(i,side)=>prop('snowball',L-12,(i-1)*3,1.55,3.1,3.1,3.1,'roll',{shape:'ball',travel:L-41,period:13,offset:i*4.33,i}))
+      row(6,(i)=>prop('snowball',L-12,(i%3-1)*3.8,1.55,3.1,3.1,3.1,'roll',{shape:'ball',travel:L-41,period:13,offset:(i%3)*4.33+(i>=3?6.5:.65),i}))
       break
     case '08-05': case '08-08':field('wind',L*.55,0,16,L*.64);break
-    case '08-06':row(8,(i,side,d)=>prop('icicle',d,side*(i%3)*1.5,4,1.1,2.8,1.1,'fall',{i}));break
+    case '08-06':row(12,(i,side,d)=>prop('icicle',d,side*(i%3)*1.5,4,1.1,2.8,1.1,'fall',{i}));break
     case '08-09':prop('avalanche',24,0,3,14,6,8,'chase',{travel:L-38});break
     case '09-06':{
       const spring=devices.find(d=>d.section===s.index&&d.kind==='spring')!
@@ -177,7 +187,7 @@ function buildSection(s:Section) {
       row(2,(i,side)=>prop('plate',26,side*1.6,.03,2.45,.06,4,'pressure',{i,need:2}))
       break
     case '10-02':field('gravity',L*.52,0,30,L*.9,22);break
-    case '10-03':row(4,(i,side,d)=>prop('bulkhead',d,0,2,6,4,.4,'door',{i}));break
+    case '10-03':row(6,(i,side,d)=>prop('bulkhead',d,0,2,6,4,.4,'door',{i}));break
     case '10-06':field('turn',L*.5,0,28,L,25);break
     case '10-07':row(4,(i)=>prop('plate',26,(i-1.5)*2.6,.03,2,.06,4,'pressure',{i,need:4}));break
     case '10-09':row(5,(i,_,d)=>prop('boost',d,0,.03,12,.06,1,'boost',{i,sensor:true}),35,165);break
@@ -185,9 +195,11 @@ function buildSection(s:Section) {
 }
 sections.forEach(buildSection)
 
-export function liftTiming(d:Device,players:number) {
-  const wait=d.kind==='piston'?0.8:d.kind==='spring'?2:6+players
-  return {wait,duration:d.kind==='spring'?3:Math.max(1.5,d.rise*.4)}
+export const OBSTACLE_TEMPO=1.55
+export const minimumLiftRiders=(count:number)=>Math.ceil(count/2)
+export function liftTiming(d:Device) {
+  const wait=d.kind==='piston'?0.8:d.kind==='spring'?2:5
+  return {wait,duration:d.kind==='spring'?3:Math.max(1.2,d.rise*.30)}
 }
 export function poseAt(d:Device,state:TowerState):DisplayPose {
   const {time:t,events={},players=1}=state
@@ -199,7 +211,7 @@ export function poseAt(d:Device,state:TowerState):DisplayPose {
     pose.z+=Math.cos(angle)*z-Math.sin(angle)*x
   }
   const {kind:k,i,side}=d
-  const cycle=(period:number)=>phase(t+(d.offset??i*1.8),period)
+  const cycle=(period:number)=>phase(t*OBSTACLE_TEMPO+(d.offset??i*1.8),period)
   const swing=(period:number)=>Math.sin(cycle(period)*tau/period)
   switch(d.motion) {
     case 'loose':
@@ -210,7 +222,7 @@ export function poseAt(d:Device,state:TowerState):DisplayPose {
       if(k==='autoDoor') open=smooth((t+2)/1.75)
       if(k==='platformDoor')open=age>=0?smooth(age):0
       if(k==='shutter')open=age>=0?1-smooth(age-1):1
-      if(k==='bulkhead')open=age>=0?1:1-pulse(cycle(9),4,9,1)
+      if(k==='bulkhead')open=age>=0?1:1-pulse(cycle(9),3.2,8.6,.85)
       if(k==='shutter'||k==='bulkhead')pose.y+=open*(d.h+.1)
       else shift(side*d.w*open)
       pose.active=open>.94;pose.alarm=!pose.active
@@ -218,8 +230,8 @@ export function poseAt(d:Device,state:TowerState):DisplayPose {
     }
     case 'barrier':{
       const a=cycle(9)
-      const r=age>=0?0:pulse(a,6,9,.65)
-      pose.alarm=a>=5 && a<6
+      const r=age>=0?0:pulse(a,4.8,9,.65)
+      pose.alarm=a>=4 && a<4.8
       pose.active=r<.08
       pose.roll+=(1-r)*pi/2
       shift((Math.cos(pose.roll)-1)*d.w/2)
@@ -239,10 +251,11 @@ export function poseAt(d:Device,state:TowerState):DisplayPose {
     case 'roll':case 'chase':{
       const chase=d.motion==='chase'
       const a=chase?age:cycle(d.period)
-      const seconds=chase?d.travel/9:d.period-2.4
-      const f=clamp((a-1.5)/seconds,0,1)
-      pose.visible=a>=0 && a<seconds+1.5
-      pose.alarm=a>=0 && a<1.5;pose.active=a>=1.5 && pose.visible
+      const lead=.6
+      const seconds=chase?d.travel/12.5:d.period-1.55
+      const f=clamp((a-lead)/seconds,0,1)
+      pose.visible=a>=0 && a<seconds+lead
+      pose.alarm=a>=0 && a<lead;pose.active=a>=lead && pose.visible
       const dir=chase?1:d.dir??-1
       Object.assign(pose,sections[d.section].at(d.d+dir*f*d.travel,d.x,d.h/2))
       if(d.shape==='wheel'||d.shape==='ball')pose.pitch+=dir*f*d.travel*2/d.h
@@ -251,7 +264,7 @@ export function poseAt(d:Device,state:TowerState):DisplayPose {
     }
     case 'fan':
       pose.yaw-=side*pi/2
-      pose.alarm=phase(t,7)>5.5;pose.active=phase(t,7)<4
+      pose.alarm=phase(t*OBSTACLE_TEMPO,7)>5.5;pose.active=phase(t*OBSTACLE_TEMPO,7)<4
       break
     case 'break':
       pose.visible=age<0;pose.active=!pose.visible;break
@@ -265,7 +278,7 @@ export function poseAt(d:Device,state:TowerState):DisplayPose {
       break
     }
     case 'lift':{
-      const {wait,duration}=liftTiming(d,players)
+      const {wait,duration}=liftTiming(d)
       pose.progress=clamp(age/wait,0,1)
       pose.alarm=age>=wait-2 && age>=0 && age<wait
       pose.active=age>=wait+duration
@@ -298,7 +311,7 @@ export function poseAt(d:Device,state:TowerState):DisplayPose {
       break
     }
     case 'vanish':{
-      const a=phase(t-i*.6,14)
+      const a=phase(t*1.2-i*.6,14)
       pose.progress=a/11;pose.visible=a<11;pose.alarm=a>=9;pose.active=a>=10.5
       break
     }
@@ -311,9 +324,9 @@ export function poseAt(d:Device,state:TowerState):DisplayPose {
       break
     }
     case 'disc':
-      pose.yaw+=k==='cross'?(events[d.id]??t*tau/12):k==='temple'?(events[d.id]??side*t*.14):k==='sorter'&&i===2?.7*swing(10):side*t*.14
+      pose.yaw+=k==='cross'?(events[d.id]??t*OBSTACLE_TEMPO*tau/12):k==='temple'?(events[d.id]??side*t*.19):k==='sorter'&&i===2?.7*swing(10):side*t*.19
       break
-    case 'spin':pose.yaw+=d.period?t*tau/d.period:t*.075;break
+    case 'spin':pose.yaw+=d.period?cycle(d.period)*tau/d.period:t*.075*OBSTACLE_TEMPO;break
     case 'slide':
       shift(k==='lever'?1.3*swing(14):.8*swing(16),k==='truck'?1.5*swing(10):0)
       break
@@ -335,8 +348,8 @@ export function poseAt(d:Device,state:TowerState):DisplayPose {
       break
     }
     case 'push':case 'press':case 'limbo':{
-      const a=cycle(8),progress=age>=0?0:pulse(a,3,7,1.15)
-      pose.alarm=a>1.5&&a<3;pose.active=progress>.02
+      const a=cycle(8),progress=age>=0?0:pulse(a,2.25,7,1.05)
+      pose.alarm=a>1.45&&a<2.25;pose.active=progress>.02
       if(k==='limbo')pose.y+=.32*progress
       else if(k==='press')pose.y-=2.35*progress
       else {
@@ -346,28 +359,28 @@ export function poseAt(d:Device,state:TowerState):DisplayPose {
       break
     }
     case 'revolving':{
-      const theta=(events[d.code+'-angle']??t*.35)+tau*i/3
+      const theta=(events[d.code+'-angle']??t*.50)+tau*i/3
       shift(Math.cos(theta)*d.w/2,-Math.sin(theta)*d.w/2);pose.yaw+=theta
       break
     }
     case 'pendulum':{
-      const v=.97*Math.sin(t*tau/4+i*tau/3)
+      const v=.97*Math.sin(t*OBSTACLE_TEMPO*tau/4+i*tau/3)
       pose.roll+=v;shift(Math.sin(v)*5);pose.y+=5*(1-Math.cos(v))
       break
     }
-    case 'drum':pose.roll+=t*.13;break
+    case 'drum':pose.roll+=t*.20;break
     case 'bell':{
-      const a=age-2
-      pose.alarm=age>=0&&age<2
+      const a=age-.75
+      pose.alarm=age>=0&&age<.75
       pose.active=a>=0 && a<6 && phase(a,2)<.4
       if(a>=0&&a<6)pose.roll+=.33*Math.sin(a*pi)
       break
     }
     case 'fall':{
       const a=cycle(8)
-      pose.alarm=a>1&&a<2.5;pose.active=a>=2.5&&a<4
-      pose.y-=Math.min(2.62,4.9*Math.max(0,a-2.5)**2)
-      pose.visible=a<4
+      pose.alarm=a>.6&&a<1.75;pose.active=a>=1.75&&a<3.2
+      pose.y-=Math.min(2.62,4.9*Math.max(0,a-1.75)**2)
+      pose.visible=a<3.2
       break
     }
     case 'unlock':
@@ -400,7 +413,7 @@ export function poseAt(d:Device,state:TowerState):DisplayPose {
     }
     case 'field':
       pose.visible=k==='wind'
-      pose.alarm=phase(t,7)>5.5;pose.active=phase(t,7)<4
+      pose.alarm=phase(t*OBSTACLE_TEMPO,7)>5.5;pose.active=phase(t*OBSTACLE_TEMPO,7)<4
       break
   }
   return pose

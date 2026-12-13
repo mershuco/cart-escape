@@ -9,10 +9,7 @@ export class GameAudio {
   private rollFilter?:BiquadFilterNode
   private lastImpact=0
   private lastCue=''
-  private lastTension=0
-  private lastWarning=''
   private lastTick=-1
-  private lastAlarm=-1
   private lastParked=0
   private volume=0.64
 
@@ -54,8 +51,8 @@ export class GameAudio {
     o.connect(v).connect(this.master);o.start(start);o.stop(start+duration+0.02)
   }
 
-  private machinery(tower:NonNullable<Snapshot['tower']>,now:number) {
-    const {section,parked,time,warning=''}=tower
+  private machinery(tower:NonNullable<Snapshot['tower']>) {
+    const {section,parked,time}=tower
     if (parked>this.lastParked) {
       this.tone(682,0.12,0.078,'triangle')
       this.tone(912,0.16,0.072,'triangle',0.105)
@@ -67,26 +64,9 @@ export class GameAudio {
       this.tone(this.lastTick%2?680:480,0.06,0.037,'triangle')
       this.tone(110,0.075,0.023,'triangle')
     }
-    if (!warning) {this.lastWarning='';return}
-    const signal=warning.replace(/[0-9.]+/g,'')
-    if (this.lastWarning===signal || now-this.lastAlarm<0.85) return
-    this.lastAlarm=now
-    this.lastWarning=signal
-    if (section===58 || section===53) {
-      this.tone(247,0.71,0.073,'sawtooth')
-      this.tone(310,0.64,0.06,'triangle')
-    } else if (section===69) {
-      for (const delay of [0,0.7,1.4]) {
-        this.tone(322,1.2,0.13,'sine',delay)
-        this.tone(647,0.93,0.064,'sine',delay)
-      }
-    } else {
-      this.tone(805,0.18,0.068,'square')
-      this.tone(980,0.17,0.063,'square',0.38)
-    }
   }
 
-  update(state:Snapshot,id:string,windCourse:boolean) {
+  update(state:Snapshot,id:string) {
     const c=this.context
     if (!c || !this.rolling || !this.chain || !this.wind || !this.rollFilter) return
     const index=state.carts.findIndex(cart=>cart.id===id)
@@ -94,36 +74,23 @@ export class GameAudio {
     if (!cart) return
     const speed=state.phase==='finished'?0:magnitude(cart.v)
     const neighbors=[state.chains[index-1],state.chains[index]].filter(Boolean)
-    const tension=Math.max(0,...neighbors.map(chain=>chain.tension))
     const now=c.currentTime
     this.rolling.gain.setTargetAtTime(cart.grounded>0?Math.min(0.21,speed*0.018):0,now,0.12)
     this.rollFilter.frequency.setTargetAtTime(165+speed*57,now,0.12)
     this.chain.gain.setTargetAtTime(neighbors.some(chain=>chain.contact)?Math.min(0.14,speed*0.012):0,now,0.14)
-    this.wind.gain.setTargetAtTime(windCourse && cart.p.z>390 && cart.p.z<665?0.17:Math.min(0.075,speed*0.005),now,0.15)
-    if (state.tower && state.phase==='racing') {
-      this.machinery(state.tower,now)
-      if ((state.tower.section===26 || state.tower.section===77) && state.tower.warning) {
-        this.wind.gain.setTargetAtTime(0.14,now,0.17)
-      }
-    }
+    this.wind.gain.setTargetAtTime(Math.min(0.075,speed*0.005),now,0.15)
+    if (state.tower && state.phase==='racing') this.machinery(state.tower)
     if (cart.impact>0.30 && now-this.lastImpact>0.26) {
       this.tone(98,0.26,cart.impact*0.17,'triangle')
       this.tone(327,0.13,cart.impact*0.075,'square')
       this.lastImpact=now
     }
-    if (tension>0.71 && this.lastTension<=0.71) {
-      this.tone(870,0.14,0.055,'triangle');this.tone(1262,0.11,0.033,'triangle',0.04)
-    } else if (tension>0.44 && this.lastTension<=0.44) {
-      this.tone(651,0.095,0.04,'triangle')
-    }
-    this.lastTension=tension
     const cue=state.phase==='countdown'?`count${Math.ceil(state.countdown)}`:state.phase==='finished'?'finish':
-      state.device.mode==='warning'?`warning${Math.floor(state.time*3)}`:state.time<0.4?'go':`cp${state.checkpoint}`
+      state.time<0.4?'go':`cp${state.checkpoint}`
     if (cue===this.lastCue) return
     this.lastCue=cue
     if (cue.startsWith('count')) this.tone(535,0.18,0.12,'triangle')
     else if (cue==='go') this.tone(880,0.36,0.15,'triangle')
-    else if (cue.startsWith('warning')) this.tone(950,0.19,0.13,'square')
     else if (cue==='finish' && state.tower) {
       this.tone(268,0.19,0.12,'triangle')
       this.tone(545,0.12,0.06,'square',0.15)
@@ -140,7 +107,6 @@ export class GameAudio {
     const now=this.context?.currentTime??0
     for (const gain of [this.rolling,this.chain,this.wind]) gain?.gain.setTargetAtTime(0,now,0.10)
     this.lastCue=''
-    this.lastWarning=''
     this.lastTick=-1
     this.lastParked=0
   }

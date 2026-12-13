@@ -73,7 +73,7 @@ export class TowerRace {
       }
     }
     this.stopped=this.parked.size===carts.length?this.stopped+1:0
-    return {save:!!inside,done:this.stopped>=45,lost:carts.every(c=>c.body.translation().y< -85)}
+    return {save:!!inside,done:this.stopped>=45,lost:carts.some(c=>c.body.translation().y< -85)}
   }
   snapshot():TowerState{
     return {...this.machinery.snapshot(),section:this.section,parked:this.parked.size}

@@ -11,7 +11,6 @@ export const CART_REAR_HOOK = { x: 0, y: -0.32, z: -0.97 }
 export type Vec = { x: number; y: number; z: number }
 export type Quat = Vec & { w: number }
 export type Drive = { steer: number; push: number; brake: number; lean: number }
-export type Controls = Drive & { cameraX: number; cameraY: number }
 export const NEUTRAL: Drive = { steer: 0, push: 0, brake: 0, lean: 0 }
 export const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n))
 export const add = (a: Vec, b: Vec): Vec => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z })

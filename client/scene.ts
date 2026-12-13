@@ -739,8 +739,6 @@ export class RaceView {
   private observer:ResizeObserver
   private animation=0
   private graphics:Graphics
-  private yaw=0
-  private pitch=0
   private resetCamera=true
   private ray=new T.Raycaster()
   private cameraFocus=new T.Vector3()
@@ -801,8 +799,6 @@ export class RaceView {
   }
 
   setGraphics(graphics:Graphics) {if (this.graphics!==graphics) {this.graphics=graphics;this.resolutionScale=1;this.resize()}}
-  orbit(dx:number,dy:number) {this.yaw-=dx;this.pitch=clamp(this.pitch+dy,-0.23,0.55)}
-  recenter() {this.yaw=0;this.pitch=0}
   update(state:Snapshot) {
     if (this.latest && state.run===this.latest.run && state.seq<=this.latest.seq) return
     if (state.run!==this.latest?.run || state.epoch!==this.latest?.epoch) {
@@ -868,11 +864,10 @@ export class RaceView {
     }
     direction.y=0;direction.normalize()
     const speed=magnitude(cart.v)
-    const orbit=direction.clone().applyAxisAngle(up,this.yaw)
     const base=model.root.position.clone().add(new T.Vector3(0,0.79,0))
     const focus=base.clone().addScaledVector(direction,1.45+Math.min(2.5,speed*0.17))
-    const wanted=base.clone().addScaledVector(orbit,-(4.65+Math.min(1.6,speed*0.11)))
-    wanted.y+=2.6+this.pitch*4.2
+    const wanted=base.clone().addScaledVector(direction,-(4.65+Math.min(1.6,speed*0.11)))
+    wanted.y+=2.6
     const safe=this.cameraCollision(base,wanted)
     const snap=this.resetCamera||this.camera.position.distanceTo(safe)>6
     const factor=snap?1:1-Math.exp(-dt*8.5)

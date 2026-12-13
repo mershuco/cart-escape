@@ -1,4 +1,4 @@
-import { clamp, NEUTRAL, type Controls } from '../shared/model'
+import { clamp, NEUTRAL, type Drive } from '../shared/model'
 
 export type InputMode = 'keyboard' | 'touch' | 'gamepad'
 export type InputPreference = 'auto' | InputMode
@@ -12,17 +12,15 @@ export class Input {
   private pointerButtons=new Map<number,string>()
   private stick?:{id:number;x:number;y:number;radius:number}
   private stickValue={x:0,y:0}
-  private look?:{id:number;x:number;y:number}
   private gamepadEngaged=false
   private lastMode=defaultMode()
   private active=true
-  private lastCamera={x:0,y:0}
   private events=new AbortController()
   private preference:InputPreference
   private readonly modeChanged:(mode:InputMode)=>void
   private stickKnob:HTMLElement
 
-  constructor(canvas:HTMLCanvasElement, controls:HTMLElement, preference:InputPreference, modeChanged:(mode:InputMode)=>void, menu:()=>void) {
+  constructor(controls:HTMLElement, preference:InputPreference, modeChanged:(mode:InputMode)=>void, menu:()=>void) {
     this.preference=preference;this.modeChanged=modeChanged
     const signal=this.events.signal
     const stick=controls.querySelector<HTMLElement>('.stick')!
@@ -45,23 +43,6 @@ export class Input {
     window.addEventListener('blur',()=>this.clear(),{signal})
     document.addEventListener('visibilitychange',()=>this.clear(),{signal})
     window.addEventListener('gamepaddisconnected',()=>this.clear(),{signal})
-    canvas.addEventListener('contextmenu',event=>event.preventDefault(),{signal})
-    canvas.addEventListener('pointerdown',event=>{
-      if (!this.active || this.look || (event.pointerType==='touch' && event.clientX<innerWidth*0.47)) return
-      if (event.pointerType==='touch') activate('touch')
-      canvas.setPointerCapture(event.pointerId)
-      this.look={id:event.pointerId,x:event.clientX,y:event.clientY}
-    },{signal})
-    canvas.addEventListener('pointermove',event=>{
-      if (!this.active || this.look?.id!==event.pointerId) return
-      const dx=event.clientX-this.look.x,dy=event.clientY-this.look.y
-      this.look.x=event.clientX;this.look.y=event.clientY
-      this.lastCamera.x+=dx*0.006;this.lastCamera.y+=dy*0.004
-      if (event.pointerType==='mouse' && Math.hypot(dx,dy)>5) activate('keyboard')
-    },{signal})
-    const stopLook=(event:PointerEvent)=>{if (this.look?.id===event.pointerId) this.look=undefined}
-    for (const type of ['pointerup','pointercancel','lostpointercapture'] as const) canvas.addEventListener(type,stopLook,{signal})
-
     const moveStick=(event:PointerEvent)=>{
       if (this.stick?.id!==event.pointerId) return
       const x=(event.clientX-this.stick.x)/this.stick.radius,y=(event.clientY-this.stick.y)/this.stick.radius
@@ -102,38 +83,35 @@ export class Input {
   setActive(active:boolean) {this.active=active;if (!active) this.clear()}
   private clearStick() {this.stick=undefined;this.stickValue={x:0,y:0};this.stickKnob.style.translate=''}
   clear() {
-    this.keyState.clear();this.pointerButtons.clear();this.clearStick();this.look=undefined;this.lastCamera={x:0,y:0}
+    this.keyState.clear();this.pointerButtons.clear();this.clearStick()
     this.eventsSignalButtons().forEach(button=>button.classList.remove('pressed'))
     this.gamepadEngaged=false
   }
   private eventsSignalButtons() {return this.stickKnob.closest('.touch-controls')?.querySelectorAll('.pressed')??[]}
   private down(...codes:string[]) {return codes.some(code=>this.keyState.has(code))?1:0}
 
-  read(dt:number):Controls {
-    if (!this.active || document.hidden || !document.hasFocus()) return {...NEUTRAL,cameraX:0,cameraY:0}
+  read():Drive {
+    if (!this.active || document.hidden || !document.hasFocus()) return NEUTRAL
     const stick=this.stickValue
     const pressed=new Set(this.pointerButtons.values())
     const buttons=navigator.getGamepads?.()??[]
     const pad=Array.from(buttons).find(item=>item?.connected)
-    let steer=0,push=0,brake=0,lean=0,camX=0,camY=0
+    let steer=0,push=0,brake=0,lean=0
     if (pad && pad.mapping==='standard') {
-      steer=deadzone(pad.axes[0]);camX=deadzone(pad.axes[2]);camY=deadzone(pad.axes[3])
+      steer=deadzone(pad.axes[0])
       push=pad.buttons[7]?.value??0;brake=pad.buttons[6]?.value??0
       lean=Number(Boolean(pad.buttons[4]?.pressed))-Number(Boolean(pad.buttons[5]?.pressed))
-      const active=Math.max(Math.abs(steer),Math.abs(camX),Math.abs(camY),push,brake,Math.abs(lean))>0.18
+      const active=Math.max(Math.abs(steer),push,brake,Math.abs(lean))>0.18
       if (active&&!this.gamepadEngaged && this.lastMode!=='gamepad') {
         this.lastMode='gamepad';this.modeChanged(this.mode)
       }
       this.gamepadEngaged=active
     } else this.gamepadEngaged=false
-    const cameraX=this.lastCamera.x+camX*dt*2.2,cameraY=this.lastCamera.y+camY*dt*1.8
-    this.lastCamera={x:0,y:0}
     return {
       steer:clamp(-steer-deadzone(stick.x,0.1)+this.down('KeyA','ArrowLeft')-this.down('KeyD','ArrowRight'),-1,1),
       push:Math.max(push,-stick.y,this.down('KeyW','ArrowUp')),
       brake:Math.max(brake,Number(pressed.has('brake')),this.down('KeyS','ArrowDown','Space')),
       lean:clamp(lean+Number(pressed.has('left'))-Number(pressed.has('right'))+this.down('KeyQ')-this.down('KeyE'),-1,1),
-      cameraX,cameraY,
     }
   }
   dispose() {this.clear();this.events.abort()}

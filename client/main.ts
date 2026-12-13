@@ -1,7 +1,7 @@
 import './style.css'
-import { chapterList, journeyCard, returnCoin, sectionId, sectionMenu, sectionOptions, tip } from './journey'
+import { chapterList, returnCoin, sectionId, sectionMenu, sectionOptions } from './journey'
 import { chapters, names } from '../shared/towerNames'
-import { COURSES, endlessCourse, buildTrack, courseById, type Course } from '../shared/courses'
+import { endlessCourse } from '../shared/courses'
 import { COLORS, PHYSICS_HZ, magnitude, NEUTRAL, type ClientMessage, type Room, type ServerMessage, type Snapshot } from '../shared/model'
 import { icon } from './icons'
 import { defaultMode, Input, type InputMode, type InputPreference } from './input'
@@ -28,7 +28,7 @@ const timeLabel=(seconds:number)=>{
   const [minutes,whole,fraction]=time.map(part=>String(part).padStart(2,'0'))
   return `${minutes}:${whole}.${fraction}`
 }
-type Dialog='create'|'join'|'settings'|'controls'|'course'|'pause'|'leave'|null
+type Dialog='create'|'join'|'settings'|'controls'|'pause'|'leave'|null
 type Session={id:string;token:string;code:string}
 let room:Room|undefined
 let session:Session|undefined
@@ -38,14 +38,10 @@ let connection:'connecting'|'online'|'offline'='connecting'
 let serverFeatures:string[]|undefined
 let waitingInvite=initialInvite
 let dialog:Dialog=null
-let selected=COURSES[0]
 let modalError=''
 let pending=false
-let page=0
 let practiceSection=0
-let creatingCourse=COURSES[0]
-const longMode=()=>selected.id===endlessCourse.id
-const gateCount=()=>longMode()?9:buildTrack(selected).gates.length
+const gateCount=9
 let view:RaceView|undefined
 let latest:Snapshot|undefined
 let input:Input|undefined
@@ -65,9 +61,9 @@ let mounted=false
 
 const PLAY_STYLES:Record<InputMode,string>={keyboard:'키보드',touch:'터치',gamepad:'게임패드'}
 const controlsCopy:Record<InputMode,[string,string][]> = {
-  keyboard:[['W / ↑','발 밀기'],['A D / ← →','조향'],['S / Space','브레이크'],['Q E','몸 기울이기'],['드래그','시점'],['Esc','메뉴']],
-  touch:[['왼쪽 조이스틱','조향 · 발 밀기'],['브레이크','제동'],['← / →','몸 기울이기'],['오른쪽 드래그','시점']],
-  gamepad:[['L 스틱','조향'],['RT','발 밀기'],['LT','브레이크'],['LB / RB','몸 기울이기'],['R 스틱','시점']],
+  keyboard:[['W / ↑','발 밀기'],['A D / ← →','조향'],['S / Space','브레이크'],['Q E','몸 기울이기'],['Esc','메뉴']],
+  touch:[['왼쪽 조이스틱','조향 · 발 밀기'],['브레이크','제동'],['← / →','몸 기울이기']],
+  gamepad:[['L 스틱','조향'],['RT','발 밀기'],['LT','브레이크'],['LB / RB','몸 기울이기']],
 }
 
 function connect() {
@@ -104,18 +100,21 @@ function connect() {
 
 function receive(message:ServerMessage) {
   if (message.type==='joined') {
+    if (message.room.course!==endlessCourse.id) {
+      leave()
+      toast('이 방은 이전 버전에서 생성됐습니다.')
+      return
+    }
     session={id:message.id,token:message.token,code:message.room.code}
     if (!local) sessionStorage.setItem('cart-session',JSON.stringify(session))
     room=message.room;waitingInvite='';pending=false;modalError='';paused=false;dialog=null
     networkingSince=0;resumeStarted=0;wasConnected=true
-    setCourse(room.course)
     clearInviteQuery()
     mount()
   } else if (message.type==='room') {
     if (!room || message.room.code!==room.code) return
     const old=room
     room=message.room
-    setCourse(room.course)
     if (room.phase==='lobby' && old.phase!=='lobby') {paused=false;dialog=null}
     if (room.run!==old.run) {paused=false;dialog=null;latest=undefined}
     mount()
@@ -130,7 +129,7 @@ function receive(message:ServerMessage) {
     if (before?.run===state.run && before.checkpoint!==state.checkpoint) notice(`체크포인트 ${state.checkpoint} 활성화`)
     view?.update(state)
     if (state.phase==='finished' && before?.phase!=='finished') {
-      audio.update(state,session?.id??'',false)
+      audio.update(state,session?.id??'')
       renderRacePanel()
     }
   } else if (message.type==='error') {
@@ -161,14 +160,12 @@ function send(message:ClientMessage) {
   if (local && room) {
     if (message.type==='start'||message.type==='retry') {
       practice?.dispose()
-      practice=new simulator!.Race(selected,['local'],room.run+1,longMode()?practiceSection:0)
+      practice=new simulator!.Race(endlessCourse,['local'],room.run+1,practiceSection)
       accumulated=0
       receive({type:'room',room:{...room,run:practice.run,phase:'countdown'}})
       receive({type:'state',state:practice.snapshot()})
     } else if (message.type==='vote') {
       practice?.reset()
-    } else if (message.type==='course') {
-      receive({type:'room',room:{...room,course:message.course}})
     } else if (message.type==='leave'||message.type==='lobby') {
       practice?.dispose()
       practice=undefined
@@ -178,10 +175,9 @@ function send(message:ClientMessage) {
     }
     return true
   }
-  if(socket?.readyState===WebSocket.OPEN && (message.type==='create'||message.type==='course') &&
-     message.course===endlessCourse.id && !serverFeatures?.includes('endless')){
+  if(socket?.readyState===WebSocket.OPEN && (message.type==='create'||message.type==='join') && !serverFeatures?.includes('endless-challenge')){
     const error=serverFeatures
-      ?'현재 온라인 서버는 장편 모드를 지원하지 않습니다. 구간 연습은 이용할 수 있어요.'
+      ?'온라인 서버가 이전 버전입니다. 혼자 연습은 바로 이용할 수 있습니다.'
       :'서버 기능을 확인 중입니다. 잠시 후 다시 시도하세요.'
     if(dialog){modalError=error;renderDialog()}
     else toast(error)
@@ -218,8 +214,6 @@ const button=(label:string,action:string,kind='secondary',symbol='',extra='')=>
   `<button type="button" class="button ${kind}" data-action="${action}" ${extra}>${symbol?icon(symbol,19):''}<span>${label}</span></button>`
 const iconButton=(label:string,action:string,i:string,extra='')=>
   `<button type="button" class="icon-btn" data-action="${action}" aria-label="${label}" title="${label}" ${extra}>${icon(i,19)}</button>`
-const courseNumber=(course:Course)=>String(COURSES.indexOf(course)+1).padStart(2,'0')
-const difficulty=(course:Course)=>`<span class="difficulty level-${course.level}"><b></b>${course.difficulty}</span>`
 const logo=()=>`<button type="button" class="brand" data-action="home" aria-label="카트 탈주 홈"><img src="${import.meta.env.BASE_URL}mark.svg" alt=""><span>카트 탈주<small>CART ESCAPE</small></span></button>`
 
 function header() {
@@ -230,43 +224,29 @@ function header() {
 function footer() {
   return `<footer class="footer shell"><div><img src="${import.meta.env.BASE_URL}mark.svg" alt=""><span>CART ESCAPE</span></div><button class="plain-btn footer-controls" type="button" data-action="controls">${icon('keyboard',17)} 조작법</button><span>2–4인 온라인 협동 게임</span></footer>`
 }
-function courseCard(course:Course,isSelected=false) {
-  return `<button type="button" class="course-card${isSelected?' selected':''}" data-action="course:${course.id}" ${room?'aria-pressed="'+String(isSelected)+'"':''}>
-    <div class="course-image course-${course.id}" style="--accent:#${course.look.accent.toString(16).padStart(6,'0')}">
-      <img src="${import.meta.env.BASE_URL}courses/${course.id}.webp" alt="" width="640" height="360"><span class="course-index">${courseNumber(course)}</span>
-      ${isSelected?'<span class="course-tick">'+icon('check',16)+'</span>':''}</div>
-    <div class="course-card-body"><h3>${course.name}</h3><div>${difficulty(course)}<span class="card-time">${icon('clock',13)}${course.target}</span></div></div></button>`
-}
-function courseRail() {
-  return `<div class="course-grid">${COURSES.slice(page*4,page*4+4).map(course=>courseCard(course)).join('')}</div>`
-}
 function controlsLine(mode:InputMode) {
   return controlsCopy[mode].map(([key,label])=>`<span><kbd>${key}</kbd> ${label}</span>`).join('')
 }
 function renderTitle() {
   app.innerHTML=`${header()}<main class="shell landing">
     <section class="hero" aria-labelledby="game-title">
-      <img class="hero-art" src="${import.meta.env.BASE_URL}escape-hero.webp" alt="두 탑승자가 사슬로 이어진 쇼핑카트에 앉아 야간 주차장 램프를 달리는 모습" fetchpriority="high">
+      <img class="hero-art" src="${import.meta.env.BASE_URL}courses/endless.webp" alt="끝없는 장바구니의 고가도로, 시계탑, 설원, 우주 구간" fetchpriority="high">
       <div class="hero-shade"></div>
       <div class="hero-content">
-        <div class="hero-tag">${icon('users',16)} <span>2–4인 온라인 협동</span></div>
-        <h1 id="game-title">카트 <em>탈주</em></h1>
-        <div class="english-title">CART ESCAPE<span></span></div>
-        <p>사슬로 이어진 쇼핑카트에 올라타세요.<br>여덟 코스와 장편 모드에 도전하세요.</p>
+        <div class="hero-tag">${icon('users',16)} <span>2–4인 온라인 협동 · 10장 100구간</span></div>
+        <h1 id="game-title">끝없는 <em>장바구니</em></h1>
+        <div class="english-title">카트 탈주<span></span></div>
+        <p>사슬로 이어진 쇼핑카트로 정상에 올라<br>카트를 반납하고 100원을 돌려받으세요.</p>
         <div class="hero-actions">
           ${button('방 만들기','create','primary','plus')}
           ${button('방 참가','join','secondary','join')}
           ${button('혼자 연습','practice','tertiary','play')}
         </div>
       </div>
-      <div class="hero-caption">${icon('map',16)}<span>폐점 후 배송로</span></div>
+      <div class="hero-caption">${icon('map',16)}<span>끝없는 장바구니</span></div>
     </section>
     <div class="quick-controls"><span class="quick-label">${icon('keyboard',18)} 기본 조작</span><div>${controlsLine(settings.input==='auto'?defaultMode():settings.input).split('</span>').slice(0,4).map(x=>x+'</span>').join('')}</div><button type="button" class="plain-btn" data-action="controls">전체 조작법 ${icon('right',14)}</button></div>
-    ${journeyCard()}
-    <section class="tracks" aria-labelledby="tracks-title"><div class="section-heading">
-      <div><h2 id="tracks-title">코스 둘러보기</h2><p>각 코스의 지형과 목표 기록을 확인하세요.</p></div>
-      <div class="pagination">${iconButton('이전 코스','previous','left',page===0?'disabled':'')}<span id="page-count">${page+1} / 2</span>${iconButton('다음 코스','next','right',page===1?'disabled':'')}</div>
-    </div><div id="course-rail">${courseRail()}</div></section>
+    <section class="tracks journey-overview"><div class="section-heading"><h2>10개 챕터</h2></div>${chapterList()}</section>
   </main>${footer()}<div id="modal"></div><div class="toast" id="toast" role="status"></div>`
 }
 function lobbyMember(player:Room['players'][number],index:number,host:boolean,total:number) {
@@ -285,23 +265,21 @@ function renderLobby() {
   const starts=r.solo || (r.players.length>=2 && r.players.every(p=>p.ready&&p.connected))
   app.innerHTML=`${header()}<main class="shell lobby">
     <button class="plain-btn back" type="button" data-action="home">${icon('left',17)} 타이틀</button>
-    <div class="lobby-intro"><div><div class="overline">${icon(r.solo?'play':'users',17)} ${r.solo?'SOLO PRACTICE':'ONLINE CO-OP'}</div><h1>${r.solo?'혼자 연습':'온라인 대기실'}</h1><p>${r.solo?'코스를 골라 카트 조작을 연습하세요.':'팀을 모으고 같은 코스를 준비하세요.'}</p></div>
+    <div class="lobby-intro"><div><div class="overline">${icon(r.solo?'play':'users',17)} ${r.solo?'SOLO PRACTICE':'ONLINE CO-OP'}</div><h1>${r.solo?'혼자 연습':'온라인 대기실'}</h1><p>${r.solo?'연습할 챕터와 구간을 고르세요.':'팀을 모아 끝없는 장바구니를 시작하세요.'}</p></div>
     ${r.solo?'':`<div class="room-code"><div><small>방 코드</small><b>${r.code}</b></div>${button('초대 링크','invite','secondary','copy')}</div>`}</div>
-    ${journeyCard(longMode(),host)}
     <div class="lobby-columns"><section class="panel team-panel"><div class="panel-title"><h2>${r.solo?'내 카트':'카트 순서'}</h2><span>${r.players.length} / ${r.solo?1:4}</span></div>
       <div class="members">${r.players.map((player,i)=>lobbyMember(player,i,host,r.players.length)).join('')}
       ${r.solo?'':Array.from({length:4-r.players.length},(_,i)=>`<div class="member vacant"><div class="slot-number">${String(r.players.length+i+1).padStart(2,'0')}</div><span>빈 슬롯</span></div>`).join('')}</div>
-      ${local && longMode()?sectionMenu(practiceSection):''}
+      ${local?sectionMenu(practiceSection):''}
       <div class="lobby-actions">
         ${r.solo?'':button(myself?.ready?'준비 취소':'준비','ready',myself?.ready?'secondary':'primary','check')}
         ${host?button('출발','start',r.solo||starts?'primary':'secondary','play',starts?'':'disabled'):''}
       </div>
       ${r.solo?'':`<p class="panel-hint">${starts?'모든 팀원이 준비했습니다.':r.players.length<2?'친구를 초대해 2명 이상 모이면 출발할 수 있습니다.':'모든 팀원이 준비하면 방장이 출발할 수 있습니다.'}</p>`}
     </section><section class="panel selected-panel">
-      <img src="${import.meta.env.BASE_URL}courses/${selected.id}.webp" alt="${selected.name} 실제 코스 미리보기">
-      <div class="selected-body"><div class="overline">선택한 코스</div><div class="selected-heading"><h2>${selected.name}</h2>${difficulty(selected)}</div><p>${selected.description}</p>${longMode()?chapterList():`<ol class="selected-landmarks">${selected.landmarks.map(landmark=>`<li>${landmark}</li>`).join('')}</ol><span class="card-time">${icon('clock',16)} 목표 ${selected.target}</span>`}</div>
+      <img src="${import.meta.env.BASE_URL}courses/endless.webp" alt="끝없는 장바구니 실제 코스 미리보기">
+      <div class="selected-body"><div class="selected-heading"><h2>${endlessCourse.name}</h2></div>${chapterList()}</div>
     </section></div>
-    <section class="tracks lobby-tracks" aria-labelledby="tracks-title"><div class="section-heading"><div><h2 id="tracks-title">코스 선택</h2><p>${host?'카드를 선택해 이번 주행의 코스를 바꾸세요.':'방장이 바꾼 코스가 팀 전체에 적용됩니다.'}</p></div></div><div class="course-grid">${COURSES.map(course=>courseCard(course,course.id===selected.id)).join('')}</div></section>
   </main>${footer()}<div id="modal"></div><div class="toast" id="toast" role="status"></div>`
 }
 
@@ -313,7 +291,6 @@ function paintConnection() {
   label.textContent=connection==='online'?'서버 연결됨':connection==='connecting'?'연결 중':'재연결 중'
   $('reconnecting')?.classList.toggle('visible',connection!=='online')
 }
-function setCourse(id:string) {selected=courseById(id)??COURSES[0]}
 function mount() {
   const racing=Boolean(room && room.phase!=='lobby')
   if (racing && activeRun===room?.run && $('world')) {
@@ -329,17 +306,16 @@ function mount() {
   paintConnection();renderDialog()
 }
 function raceMarkup() {
-  return `<main class="race${longMode()?' race-journey':''}" id="race" data-mode="${inputMode}">
+  return `<main class="race race-journey" id="race" data-mode="${inputMode}">
     <canvas id="world" aria-label="3D 주행 화면"></canvas><div class="race-vignette"></div>
     <div class="race-top">
-      <div class="race-course"><div class="live-dot"></div><div><small id="chapter-name">${room?.solo?'혼자 연습':'팀 주행'} · ${longMode()?'장편':courseNumber(selected)}</small><b id="section-name">${selected.name}</b></div></div>
+      <div class="race-course"><div class="live-dot"></div><div><small id="chapter-name">${room?.solo?'혼자 연습':'팀 주행'} · 끝없는 장바구니</small><b id="section-name">${endlessCourse.name}</b></div></div>
       <div class="race-time"><small>팀 시간</small><b id="race-time">00:00.00</b></div>
       ${iconButton('주행 메뉴','pause','menu')}
     </div>
-    <div class="checkpoint-hud"><small>${icon('flag',14)} 체크포인트</small><b id="race-cp">0 / ${gateCount()}</b><div class="cp-dots" id="cp-dots"></div></div>
+    <div class="checkpoint-hud"><small>${icon('flag',14)} 체크포인트</small><b id="race-cp">0 / ${gateCount}</b><div class="cp-dots" id="cp-dots"></div></div>
     <div id="team-hud" class="team-hud"></div><div id="markers" class="markers"></div>
     <div class="countdown" id="countdown" aria-live="polite"></div>
-    ${longMode()?'<div class="journey-hint" id="journey-hint"></div>':''}
     <div class="race-notice" id="race-notice"></div><div class="reconnecting" id="reconnecting">${icon('danger',17)} 서버에 다시 연결 중</div>
     <div class="race-bottom"><div class="speed"><b id="speed">0</b><small>km/h</small></div><div class="chain-hud" id="chain-hud"></div></div>
     <div class="race-keys" id="race-keys"></div>
@@ -359,7 +335,7 @@ async function mountRace() {
   renderRacePanel();renderDialog();paintConnection()
   const canvas=$<HTMLCanvasElement>('world')!
   const touch=$('race')!.querySelector<HTMLElement>('.touch-controls')!
-  input=new Input(canvas,touch,settings.input,mode=>{
+  input=new Input(touch,settings.input,mode=>{
     inputMode=mode
     $('race')?.setAttribute('data-mode',mode)
     const element=$('race-keys')
@@ -368,7 +344,7 @@ async function mountRace() {
   try {
     const {RaceView}=await import('./scene')
     if (token!==surfaceToken) return
-    view=new RaceView(canvas,selected,r.players,session?.id??'',settings.graphics,paintRace,
+    view=new RaceView(canvas,endlessCourse,r.players,session?.id??'',settings.graphics,paintRace,
       tabletTest?local:undefined)
     if (latest?.run===r.run) view.update(latest)
   } catch (error) {
@@ -405,7 +381,7 @@ function paintRace(state:Snapshot,markers:{id:string;x:number;y:number;edge:bool
   const index=state.carts.findIndex(cart=>cart.id===session?.id), cart=state.carts[index]
   if (!cart) return
   setText('race-time',timeLabel(state.time))
-  const total=gateCount()
+  const total=gateCount
   setText('race-cp',`${state.checkpoint} / ${total}`)
   const dots=$('cp-dots')
   if (dots && dots.dataset.checkpoint!==String(state.checkpoint)) {
@@ -413,17 +389,17 @@ function paintRace(state:Snapshot,markers:{id:string;x:number;y:number;edge:bool
     dots.dataset.checkpoint=String(state.checkpoint)
   }
   if (state.tower) {
-    const {section,parked}=state.tower
+    const {section}=state.tower
     const chapter=Math.floor(section/10)
     setText('chapter-name',`${chapters[chapter]} · ${Math.round(cart.p.y)} m`)
     setText('section-name',`${sectionId(section)}  ${names[section]}`)
-    setText('journey-hint',section===99?`반납 ${parked} / ${state.carts.length} · 각자 빈 칸에 정차하세요`:tip(section))
   }
   setText('speed',String(Math.round(magnitude(cart.v)*3.6)))
-  setText('countdown',state.phase==='countdown'?String(Math.ceil(state.countdown)):state.time<0.64?'출발!':'')
-  const deviceMessage=state.device.mode==='warning'?'발판 출발 · 브레이크를 잡으세요':state.device.mode==='moving'?'발판 이동 중':state.device.mode==='landed'?'반대편 부두에 도착했습니다':''
+  const liftCountdown=state.tower?.liftCountdown
+  setText('countdown',state.phase==='countdown'?String(Math.ceil(state.countdown)):state.time<0.64?'출발!':liftCountdown!==undefined?`승강기 ${liftCountdown}`:'')
   const recoveryControl=inputMode==='touch'?'조이스틱 좌우':inputMode==='gamepad'?'왼쪽 스틱 좌우':'← / → 또는 A / D'
-  setText('race-notice',cart.tipped?`전복 · ${cart.recoverSide===1?'← 왼쪽':cart.recoverSide===-1?'오른쪽 →':recoveryControl} 유지`:state.tower?.warning || snapshotNotice || deviceMessage)
+  const parking=state.tower?.section===99?`반납 ${state.tower.parked} / ${state.carts.length}`:''
+  setText('race-notice',cart.tipped?`전복 · ${cart.recoverSide===1?'← 왼쪽':cart.recoverSide===-1?'오른쪽 →':recoveryControl} 유지`:snapshotNotice || parking)
   const team=$('team-hud')
   if (team) {
     const html=room.players.map((player,i)=>{
@@ -443,7 +419,7 @@ function paintRace(state:Snapshot,markers:{id:string;x:number;y:number;edge:bool
     }).join('')
     if (chain.dataset.state!==html) {chain.dataset.state=html;chain.innerHTML=html}
   }
-  audio.update(state,session?.id??'',selected.id==='rooftop')
+  audio.update(state,session?.id??'')
 }
 function renderRacePanel() {
   const root=$('race-panel')
@@ -452,8 +428,8 @@ function renderRacePanel() {
     const host=room.host===session?.id
     const retry=host && room.players.every(p=>p.connected)
     root.innerHTML=`<div class="result-back"><section class="result" aria-label="주행 결과">
-      ${longMode()?returnCoin(!room.solo):`<div class="result-icon">${icon('trophy',33)}</div>`}<div class="overline">${selected.name}</div>
-      <h1>${longMode()?'100원 반환 완료':'탈주 성공!'}</h1><div class="result-time"><small>${longMode()&&room.solo&&practiceSection>0?sectionId(practiceSection)+'부터 연습 시간':'팀 완주 시간'}</small><b>${timeLabel(latest.time)}</b></div>
+      ${returnCoin(!room.solo)}<div class="overline">${endlessCourse.name}</div>
+      <h1>100원 반환 완료</h1><div class="result-time"><small>${room.solo&&practiceSection>0?sectionId(practiceSection)+'부터 연습 시간':'팀 완주 시간'}</small><b>${timeLabel(latest.time)}</b></div>
       <div class="result-stats"><span>${icon('redo',17)} 복귀 ${latest.resets}회</span><span>${icon('flag',17)} 체크포인트 ${latest.checkpoint}개</span></div>
       <div class="result-actions">${button('다시 달리기','retry','primary','redo',retry?'':'disabled')}${button('대기실로','lobby','secondary','left')}</div>
       ${host?'':'<p class="panel-hint">팀 재도전은 방장이 시작합니다.</p>'}
@@ -483,7 +459,7 @@ function renderDialog() {
     case 'join': {
       const join=dialog==='join'
       title=join?'방 참가':'방 만들기'
-      content=`<p class="dialog-intro">${join?'친구가 공유한 방 코드를 입력하세요.':creatingCourse===endlessCourse?'끝없는 장바구니 · 방을 열고 함께 달릴 친구를 초대하세요.':'닉네임을 정하고 친구에게 초대 링크를 공유하세요.'}</p>
+      content=`<p class="dialog-intro">${join?'친구가 공유한 방 코드를 입력하세요.':'닉네임을 정하고 친구에게 초대 링크를 공유하세요.'}</p>
         <form id="room-form"><label>닉네임<input name="nickname" autocomplete="nickname" maxlength="20" placeholder="카트 라이더" value="${safe(name)}"></label>
         ${join?`<label>방 코드<input class="code-input" name="code" autocapitalize="characters" autocomplete="off" spellcheck="false" pattern="[A-Za-z0-9]{5}" maxlength="5" required placeholder="방 코드 5자리" value="${safe(code)}"></label>`:''}
         ${modalError?`<p class="form-error" role="alert">${safe(modalError)}</p>`:''}
@@ -502,25 +478,12 @@ function renderDialog() {
       title='조작법'
       content=`<div class="controls-table">${Object.entries(controlsCopy).map(([mode,entries])=>`<section><h3>${icon(mode,19)}${PLAY_STYLES[mode as InputMode]}</h3><div>${entries.map(([key,label])=>`<span><kbd>${key}</kbd>${label}</span>`).join('')}</div></section>`).join('')}</div>`
       break
-    case 'course': {
-      const c=detailCourse
-      title=c.name
-      if (c===endlessCourse) {
-        content=`<img class="detail-image" src="${import.meta.env.BASE_URL}courses/endless.webp" alt="끝없는 장바구니 실제 코스 미리보기">
-          <p class="journey-intro">${c.description}</p>${chapterList()}
-          <p class="dialog-intro">모두 게이트에 도착하면 복귀 지점이 저장돼요. 떨어지면 아래층에서 길을 찾거나 메뉴에서 복귀하세요.</p>
-          ${room?'':`<div class="result-actions">${button('방 만들기','tower-create','primary','plus')}${button('구간 연습','practice:endless','secondary','play')}</div>`}`
-        break
-      }
-      content=`<img class="detail-image" src="${import.meta.env.BASE_URL}courses/${c.id}.webp" alt="${c.name} 실제 코스 미리보기"><div class="detail-chips">${difficulty(c)}<span>${icon('clock',16)} 목표 ${c.target}</span></div><p class="dialog-intro">${c.description}</p><ol class="landmarks">${c.landmarks.map(landmark=>`<li>${landmark}</li>`).join('')}</ol>${room?'':button('이 코스 연습','practice:'+c.id,'primary','play')}`
-      break
-    }
     case 'pause': {
       title='주행 메뉴'
       const majority=Math.floor((room?.players.length??1)/2)+1
-      content=`<div class="pause-actions">${button('계속 달리기','close','primary','play')}${button(room?.solo?'체크포인트 복귀':`복귀 투표 ${room?.votes??0} / ${majority}`,'vote','secondary','redo')}${button('시점 초기화','camera','secondary','mouse')}${button('설정','settings','secondary','settings')}${button('조작법','controls','secondary','keyboard')}
+      content=`<div class="pause-actions">${button('계속 달리기','close','primary','play')}${button(room?.solo?'체크포인트 복귀':`복귀 투표 ${room?.votes??0} / ${majority}`,'vote','secondary','redo')}${button('설정','settings','secondary','settings')}${button('조작법','controls','secondary','keyboard')}
       ${room?.host===session?.id||room?.expired?button('대기실로','lobby','secondary','left'):button('방 나가기','home','secondary','left')}</div>
-      ${local && longMode()?sectionMenu(latest?.tower?.section??practiceSection,true):''}
+      ${local?sectionMenu(latest?.tower?.section??practiceSection,true):''}
       <p class="panel-hint">${local?'연습이 일시 정지됐습니다.':'메뉴가 열려 있는 동안에도 주행 시간은 계속 흐릅니다.'}</p>`
       break
     }
@@ -534,14 +497,12 @@ function renderDialog() {
   }
 }
 
-let detailCourse=COURSES[0]
-async function enterPractice(course:Course) {
+async function enterPractice() {
   audio.enable()
   const nick=localStorage.getItem('cart-nickname')||'카트 라이더'
   if (pending || session) return
   pending=true
-  const control=document.querySelector<HTMLButtonElement>(`[data-action="practice:${course.id}"]`) ??
-    document.querySelector<HTMLButtonElement>('[data-action="practice"]')
+  const control=document.querySelector<HTMLButtonElement>('[data-action="practice"]')
   const priorLabel=control?.innerHTML
   if (control) {control.disabled=true;control.textContent='연습 준비 중…'}
   try {
@@ -553,7 +514,7 @@ async function enterPractice(course:Course) {
     if (session || room) return
     local=true
     receive({type:'joined',id:'local',token:'',room:{
-      code:'LOCAL',host:'local',solo:true,course:course.id,phase:'lobby',run:0,votes:0,expired:false,
+      code:'LOCAL',host:'local',solo:true,course:endlessCourse.id,phase:'lobby',run:0,votes:0,expired:false,
       players:[{id:'local',name:nick,color:COLORS[0],connected:true,ready:true}]
     }})
   } catch (error) {
@@ -583,10 +544,8 @@ app.addEventListener('click',event=>{
   if (button.disabled) return
   audio.enable()
   const action=button.dataset.action!
-  if (action==='tower-create' || action==='create') {
-    creatingCourse=action==='tower-create'?endlessCourse:COURSES[0]
-    showDialog('create')
-  } else if (action==='restart-section' && local && longMode()) {
+  if (action==='create') showDialog('create')
+  else if (action==='restart-section' && local) {
     practiceSection=Number(document.querySelector<HTMLSelectElement>('[name=journey-section]')!.value)
     showDialog(null)
     send({type:'retry'})
@@ -597,23 +556,10 @@ app.addEventListener('click',event=>{
     else if (room) leave()
     else {showDialog(null);window.scrollTo({top:0,behavior:'smooth'})}
   } else if (action==='leave') leave()
-  else if (action==='practice') {if (!pending) enterPractice(COURSES[0])}
-  else if (action.startsWith('practice:')) {if (!pending) enterPractice(courseById(action.split(':')[1])??COURSES[0])}
-  else if (action==='next'||action==='previous') {
-    page=action==='next'?1:0
-    $('course-rail')!.innerHTML=courseRail()
-    setText('page-count',`${page+1} / 2`)
-    document.querySelector<HTMLButtonElement>('[data-action=previous]')!.disabled=page===0
-    document.querySelector<HTMLButtonElement>('[data-action=next]')!.disabled=page===1
-  } else if (action.startsWith('course:')) {
-    const course=courseById(action.split(':')[1])
-    if (!course) return
-    if (room?.host===session?.id && room && course.id!==room.course) send({type:'course',course:course.id})
-    else {detailCourse=course;showDialog('course')}
-  } else if (action.startsWith('move:')) {
+  else if (action==='practice') void enterPractice()
+  else if (action.startsWith('move:')) {
     const [,player,by]=action.split(':');send({type:'reorder',player,by:Number(by)})
   } else if (action==='invite') copyInvite()
-  else if (action==='camera') {view?.recenter();showDialog(null)}
   else if (action==='vote') {send({type:'vote'});showDialog(null)}
   else if (action==='lobby') {showDialog(null);send({type:'lobby'})}
   else if (action==='ready'||action==='start'||action==='retry') send({type:action})
@@ -625,19 +571,18 @@ app.addEventListener('submit',event=>{
   const values=new FormData(form)
   const name=String(values.get('nickname')??'').trim()||'카트 라이더'
   localStorage.setItem('cart-nickname',name)
-  const requested=dialog==='join'?{type:'join' as const,name,code:String(values.get('code')??'').trim().toUpperCase()}:{type:'create' as const,name,course:creatingCourse.id}
+  const requested=dialog==='join'?{type:'join' as const,name,code:String(values.get('code')??'').trim().toUpperCase()}:{type:'create' as const,name,course:endlessCourse.id}
   if (send(requested)) {pending=true;modalError='';renderDialog()}
 })
 app.addEventListener('change',event=>{
   const choice=event.target
-  if (!(choice instanceof HTMLSelectElement) || !local || !longMode()) return
+  if (!(choice instanceof HTMLSelectElement) || !local) return
   const select=document.querySelector<HTMLSelectElement>('[name=journey-section]')
   if (!select) return
   if (choice.name==='journey-chapter') select.innerHTML=sectionOptions(Number(choice.value)*10)
   else if (choice!==select) return
   const index=Number(select.value)
   if (room?.phase==='lobby') practiceSection=index
-  setText('section-tip',tip(index))
 })
 app.addEventListener('input',event=>{
   const target=event.target as HTMLInputElement
@@ -678,9 +623,8 @@ function update(now:number) {
   const dt=Math.min((now-previousFrame)/1000,0.10)
   previousFrame=now
   if (!input) return
-  const {cameraX,cameraY,...drive}=input.read(dt)
+  const drive=input.read()
   view?.setSteering(drive.steer)
-  if (cameraX||cameraY) view?.orbit(cameraX,cameraY)
   if (practice && room) {
     if (!view || paused || document.hidden || practice.phase==='finished') return
     accumulated+=dt*PHYSICS_HZ
@@ -709,17 +653,17 @@ const preview=params.get('preview')
 if (debugSection>=0) {
   session=undefined
   practiceSection=debugSection
-  void enterPractice(endlessCourse).then(()=>{
+  void enterPractice().then(()=>{
     if (local) {
       send({type:'start'})
       requestAnimationFrame(update)
       document.body.dataset.section=sectionId(debugSection)
     }
   })
-} else if (import.meta.env.DEV && preview && courseById(preview)) {
+} else if (import.meta.env.DEV && preview===endlessCourse.id) {
   app.innerHTML='<canvas id="preview" width="640" height="360"></canvas>'
   void import('./scene').then(({renderCoursePreview})=>{
-    renderCoursePreview($<HTMLCanvasElement>('preview')!,courseById(preview)!)
+    renderCoursePreview($<HTMLCanvasElement>('preview')!,endlessCourse)
     document.body.dataset.previewReady='true'
   })
 } else if (!mounted) {

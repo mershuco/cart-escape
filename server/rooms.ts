@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { WebSocketServer, WebSocket } from 'ws'
 import type { Server } from 'node:http'
-import { courseById, COURSES } from '../shared/courses'
+import { endlessCourse } from '../shared/courses'
 import { clamp, COLORS, MAX_PLAYERS, NEUTRAL, PHYSICS_HZ, SNAPSHOT_HZ, type ClientMessage, type Drive, type Player, type Room, type ServerMessage } from '../shared/model'
 import { Race } from './physics'
 
@@ -69,7 +69,7 @@ function start(room: GameRoom) {
   room.votes.clear()
   room.expired=false
   clearInputs(room)
-  room.race=new Race(courseById(room.course)!,room.members.map(member=>member.id),++room.run)
+  room.race=new Race(endlessCourse,room.members.map(member=>member.id),++room.run)
   publish(room)
   broadcast(room,{type:'state',state:room.race.snapshot()})
 }
@@ -93,7 +93,7 @@ export function attachRooms(server: Server) {
       socket.ping()
     },15_000)
     const error=(message:string,code?:string)=>send(socket,{type:'error',message,code})
-    send(socket,{type:'hello',version:1,features:['endless']})
+    send(socket,{type:'hello',version:1,features:['endless','endless-challenge']})
 
     const detach=(explicit:boolean)=>{
       if (!room || !member || member.socket!==socket) return
@@ -145,11 +145,12 @@ export function attachRooms(server: Server) {
             if (existing.members.length>=MAX_PLAYERS) return error('4명이 모두 찼습니다.','join')
             room=existing
           } else {
+            if (msg.course!==undefined && msg.course!==endlessCourse.id) return error('끝없는 장바구니만 이용할 수 있습니다.')
             let code:string
             do {
               code=Array.from(randomBytes(5),n=>CODE_ALPHABET[n%CODE_ALPHABET.length]).join('')
             } while (rooms.has(code))
-            room={code,members:[],host:'',solo:msg.solo===true,course:courseById(msg.course??'')?.id??COURSES[0].id,run:0,votes:new Set(),expired:false}
+            room={code,members:[],host:'',solo:msg.solo===true,course:endlessCourse.id,run:0,votes:new Set(),expired:false}
             rooms.set(code,room)
           }
           member={
@@ -199,10 +200,8 @@ export function attachRooms(server: Server) {
         return
       }
       if (race) return
-      if (msg.type==='course' && host && courseById(msg.course)) {
-        currentRoom.course=msg.course
-        for (const item of currentRoom.members) item.ready=false
-      } else if (msg.type==='ready') player.ready=!player.ready
+      if (msg.type==='course') return error('끝없는 장바구니만 이용할 수 있습니다.')
+      if (msg.type==='ready') player.ready=!player.ready
       else if (msg.type==='reorder' && host && (msg.by===-1 || msg.by===1)) {
         const index=currentRoom.members.findIndex(item=>item.id===msg.player), next=index+msg.by
         if (index>=0 && next>=0 && next<currentRoom.members.length) {
